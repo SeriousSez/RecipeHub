@@ -734,6 +734,8 @@
 
 .recipe-detail-main-panel,
 .recipe-detail-side-panel {
+    min-width: 0;
+    max-width: 100%;
     background: #fff;
     border: 1px solid rgba(15, 23, 42, 0.08);
     border-radius: 1rem;
@@ -846,6 +848,8 @@
 }
 
 .recipe-detail-instructions {
+    min-width: 0;
+    overflow-wrap: anywhere;
     white-space: pre-line;
     font-size: 1.04rem;
     line-height: 1.9;
@@ -932,6 +936,9 @@
 
 .recipe-ingredient-item {
     width: 100%;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    white-space: normal;
     text-align: left;
     margin: 0;
     padding: 0.6rem 0.7rem;
@@ -1082,7 +1089,7 @@
     min-height: 5rem;
 }
 
-@media only screen and (max-device-width : 800px) {
+@media only screen and (max-width : 800px) {
     .recipe-detail-shell {
         padding-left: 0.6rem;
         padding-right: 0.6rem;
@@ -1140,7 +1147,16 @@
     }
 
     .recipe-detail-content {
-        grid-template-columns: 1fr;
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .recipe-detail-section-header {
+        align-items: flex-start;
+        flex-wrap: wrap;
+    }
+
+    .recipe-portions-control {
+        max-width: 100%;
     }
 
     .card {
