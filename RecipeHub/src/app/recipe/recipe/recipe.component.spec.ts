@@ -5,6 +5,10 @@ import { of, Subject } from 'rxjs';
 import { LanguageService } from 'src/app/shared/services/language.service';
 import { Recipe } from '../models/recipe.interface';
 import { RecipeComponent } from './recipe.component';
+import da from 'src/assets/i18n/da.json';
+import en from 'src/assets/i18n/en.json';
+import et from 'src/assets/i18n/et.json';
+import tr from 'src/assets/i18n/tr.json';
 
 describe('Recipe reader localization', () => {
   const source = {
@@ -88,5 +92,23 @@ describe('Recipe reader localization', () => {
     expect(component.ingredientNote({ ...ingredient, description: 'Sift or substitute rye flour' })).toBe('Sift or substitute rye flour');
     expect(component.ingredientNote({ ...ingredient, description: 'ss' })).toBe('');
     expect(component.ingredientNote({ ...ingredient, description: 'raw' })).toBe('raw');
+  });
+
+  it('uses the same tablespoon labels as the instructions and omits only duplicate notes', () => {
+    const ingredient = { ...source.ingredients[0], amountType: 'To taste', amount: 0 };
+    for (const [locale, catalog, tablespoon] of [
+      ['da', da, 'spsk.'], ['en', en, 'tbsp'], ['tr', tr, 'yemek kaşığı'], ['et', et, 'sl']
+    ] as const) {
+      Object.assign(translate, {
+        currentLang: locale,
+        instant: (key: string) => key.split('.').reduce((value: any, part) => value?.[part], catalog) ?? key
+      });
+      expect(component.getMeasurementAbbreviation('Tablespoon', 2)).toBe(tablespoon);
+      const description = catalog.pantry.units['To taste'];
+      expect(component.ingredientNote({ ...ingredient, description })).toBe('');
+      if (locale === 'da') expect(component.ingredientNote({ ...ingredient, description: 'Til smag' })).toBe('');
+      const longer = description + ' (optional)';
+      expect(component.ingredientNote({ ...ingredient, description: longer })).toBe(longer);
+    }
   });
 });

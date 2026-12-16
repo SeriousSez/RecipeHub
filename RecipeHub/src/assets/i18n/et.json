@@ -769,8 +769,8 @@
         "units": {
             "Teaspoon": "tl",
             "TeaspoonPlural": "tl",
-            "Tablespoon": "spl",
-            "TablespoonPlural": "spl",
+            "Tablespoon": "sl",
+            "TablespoonPlural": "sl",
             "ClovePlural": "küünt",
             "PiecePlural": "tk",
             "CupPlural": "tassi"

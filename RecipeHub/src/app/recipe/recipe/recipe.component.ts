@@ -955,7 +955,14 @@ export class RecipeComponent implements OnInit {
   ingredientNote(ingredient: Ingredient): string {
     const note = ingredient.description?.trim();
     if (!note || /^(?:(?:\p{L}\.?){1,2}|\p{L}{3}\.|(?:\p{L}\.){3})$/u.test(note)) return '';
-    return note.toLowerCase() === (ingredient.displayName || ingredient.name).trim().toLowerCase() ? '' : note;
+    const normalize = (text: string) => text.trim().toLocaleLowerCase(this.locale).replace(/\.$/, '');
+    const value = normalize(note);
+    if (value === normalize(ingredient.displayName || ingredient.name)) return '';
+    // Hide only a whole repeated label. A longer note may contain a preparation or substitution.
+    const unit = this.getMeasurementAbbreviation(ingredient.amountType, ingredient.amount);
+    if (unit && value === normalize(unit)) return '';
+    if (ingredient.amountType === 'To taste' && this.locale === 'da' && value === 'til smag') return '';
+    return note;
   }
 
   getMeasurementAbbreviation(measurement: string, amount: number) {
