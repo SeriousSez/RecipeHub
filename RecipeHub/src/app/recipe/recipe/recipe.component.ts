@@ -1,3 +1,4 @@
+import { recipeDate, recipeDuration, recipePortions, recipeUnit } from '../models/recipe-format';
 import { DatePipe } from '@angular/common';
 import { ChangeDetectorRef, Component, OnInit, ViewChild, ViewChildren } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
@@ -63,7 +64,8 @@ export class RecipeComponent implements OnInit {
 
   public recipe: Recipe;
   public translationLoading: boolean = false;
-  public translationError: boolean = false;
+  private translationRequest?: Subscription;
+  public get locale(): string { return this.translateService.currentLang || this.languageService.getCurrentLanguage(); }
   public translationFallbackVisible: boolean = false;
   private canonicalRecipe: Recipe | null = null;
   public safeInstructions: string;
@@ -356,8 +358,8 @@ export class RecipeComponent implements OnInit {
     this.getRecipe();
     this.subscription = this.userService.authStatus$.subscribe(status => this.status = status || this.userService.isAuthenticated());
     this.languageSubscription = this.translateService.onLangChange.subscribe(event => {
-      this.loadTranslation();
-      this.getIngredients(event.lang);
+      if (this.edit) this.getIngredients(event.lang);
+      else this.loadTranslation(event.lang);
     });
   }
 
@@ -365,6 +367,7 @@ export class RecipeComponent implements OnInit {
     // prevent memory leak when component is destroyed
     this.subscription?.unsubscribe();
     this.languageSubscription?.unsubscribe();
+    this.translationRequest?.unsubscribe();
   }
 
   //#region favored
@@ -507,9 +510,7 @@ export class RecipeComponent implements OnInit {
     }
 
     const recipe = this.cloneRecipe(this.canonicalRecipe ?? this.recipe);
-    const portionScale = this.basePortions && this.selectedPortions
-      ? this.selectedPortions / this.basePortions
-      : 1;
+    const portionScale = this.portionScale;
 
     if (portionScale !== 1) {
       recipe.ingredients = recipe.ingredients.map(ingredient => ({
@@ -569,10 +570,10 @@ export class RecipeComponent implements OnInit {
   setRecipeState(recipe: Recipe) {
     this.canonicalRecipe = this.cloneRecipe(recipe);
     this.recipeId = recipe.id;
-    if (this.getRecipeLanguage() === 'English') {
-      this.applyRecipeDisplay(recipe);
+    this.canEdit = recipe.creator === this.userService.getUserName();
+    if (this.canEdit && this.activatedRoute.snapshot.queryParamMap.get('edit') === 'true') {
+      this.startEditing();
     } else {
-      this.translationLoading = true;
       this.loadTranslation();
     }
     this.loadEngagement(recipe.id);
@@ -581,14 +582,6 @@ export class RecipeComponent implements OnInit {
     this.originalImageUrl = recipe.image != null ? recipe.image.url : "../assets/images/food.png";
     this.isFavored(recipe);
     this.isInGroceries(recipe);
-    this.getIngredients();
-
-    if (recipe.creator == this.userService.getUserName()) {
-      this.canEdit = true;
-      if (this.activatedRoute.snapshot.queryParamMap.get('edit') === 'true') {
-        this.startEditing();
-      }
-    }
   }
 
   private applyRecipeDisplay(recipe: Recipe) {
@@ -603,47 +596,40 @@ export class RecipeComponent implements OnInit {
     this.setCurrentIngredients();
   }
 
-  private loadTranslation(): void {
+  private loadTranslation(code = this.locale): void {
     if (!this.canonicalRecipe || !this.recipeId || this.edit) return;
 
-    const language = this.getRecipeLanguage();
-    if (language === 'English') {
-      this.translationError = false;
-      this.translationFallbackVisible = false;
-      this.applyRecipeDisplay(this.cloneRecipe(this.canonicalRecipe));
+    this.translationRequest?.unsubscribe();
+    const source = this.canonicalRecipe;
+    const language = this.languageService.toRecipeLanguage(code);
+    this.translationFallbackVisible = false;
+
+    // Non-English source recipes still need localized names for canonical English ingredients.
+    if (language === 'English' && this.languageService.toRecipeLanguage(source.language) === language) {
+      this.applyRecipeDisplay(this.cloneRecipe(source));
       return;
     }
 
-    const recipeId = this.recipeId;
     this.translationLoading = true;
-    this.translationError = false;
-    this.translationFallbackVisible = false;
-    this.recipeService.getRecipeTranslation(recipeId, language).subscribe({
+    this.translationRequest = this.recipeService.getRecipeTranslation(this.recipeId, language).subscribe({
       next: recipe => {
-        if (!this.edit && this.recipeId === recipeId && this.getRecipeLanguage() === language) {
-          const sourceLanguage = recipe?.language ?? 'English';
-          this.translationFallbackVisible = sourceLanguage !== language && sourceLanguage !== 'English' ? false : sourceLanguage === 'English';
-          this.translationError = false;
-          this.applyRecipeDisplay(recipe);
-        }
+        this.translationFallbackVisible = !recipe || this.languageService.toRecipeLanguage(recipe.language) !== language;
+        this.applyRecipeDisplay(recipe ?? this.cloneRecipe(source));
       },
       error: () => {
-        if (!this.edit && this.recipeId === recipeId && this.getRecipeLanguage() === language) {
-          this.translationLoading = false;
-          this.translationError = true;
-          this.translationFallbackVisible = false;
-        }
+        this.translationFallbackVisible = true;
+        this.applyRecipeDisplay(this.cloneRecipe(source));
       }
     });
   }
 
   startEditing(): void {
     if (!this.canonicalRecipe) return;
-    const sourceRecipe = this.canonicalRecipe.ingredients?.length > 0 || !this.recipe?.ingredients?.length
-      ? this.canonicalRecipe
-      : this.recipe;
-    this.applyRecipeDisplay(this.cloneRecipe(sourceRecipe));
+    this.translationRequest?.unsubscribe();
+    this.translationFallbackVisible = false;
+    this.applyRecipeDisplay(this.cloneRecipe(this.canonicalRecipe));
     this.edit = true;
+    this.getIngredients(this.locale);
   }
 
   cancelEditing(): void {
@@ -652,11 +638,7 @@ export class RecipeComponent implements OnInit {
   }
 
   private getRecipeLanguage(): string {
-    return this.mapUiLanguage(this.languageService.getCurrentLanguage());
-  }
-
-  private mapUiLanguage(languageCode: string): string {
-    return { da: 'Danish', et: 'Estonian', tr: 'Turkish' }[languageCode] ?? 'English';
+    return this.languageService.toRecipeLanguage(this.locale);
   }
 
   private cloneRecipe(recipe: Recipe): Recipe {
@@ -672,7 +654,7 @@ export class RecipeComponent implements OnInit {
 
   getIngredients(languageCode: string = this.languageService.getCurrentLanguage()) {
     const requestId = ++this.ingredientRequestId;
-    const requestedLanguage = this.mapUiLanguage(languageCode);
+    const requestedLanguage = this.languageService.toRecipeLanguage(languageCode);
     this.ingredientService.getIngredientsLite(requestedLanguage)
       .subscribe((ingredients: Ingredient[]) => {
         if (requestId !== this.ingredientRequestId) return;
@@ -792,23 +774,11 @@ export class RecipeComponent implements OnInit {
   }
 
   displayDateOnly(created: string) {
-    var day = this.datepipe.transform(created, 'dd');
-    return this.getOrdinalNumber(day) + this.datepipe.transform(created, ' MMMM, yyyy');
+    return recipeDate(created, this.locale);
   }
 
   formatPortions(portions: string | null | undefined): string {
-    if (!portions || portions.trim() === '') {
-      return this.translateService.instant('recipe.servesLabel', { portions: 1 });
-    }
-
-    const trimmed = portions.trim();
-    const matches = trimmed.match(/^\d+(?:\s*-\s*\d+)?$/);
-
-    if (!matches) {
-      return this.translateService.instant('recipe.servesLabel', { portions: trimmed });
-    }
-
-    return this.translateService.instant('recipe.servesLabel', { portions: trimmed });
+    return recipePortions(portions, this.translateService);
   }
 
   getTotalRecipeMinutes(): number | null {
@@ -897,11 +867,11 @@ export class RecipeComponent implements OnInit {
       item.values.some(value => value.toLowerCase() === normalizedCategory)
     );
     const groupLabel = this.translateService.instant(group?.labelKey ?? 'recipe.taxonomyGroups.custom');
-    return this.translateService.instant('recipe.categoryBadgeTooltip', { value: category, group: groupLabel });
+    return this.translateService.instant('recipe.categoryBadgeTooltip', { value: this.getCategoryDisplayLabel(category), group: groupLabel });
   }
 
   getCategoryDisplayLabel(category: string): string {
-    return getTaxonomyValueLabel(category, this.translateService);
+    return getTaxonomyValueLabel(category, this.translateService, this.recipe.taxonomyLabels);
   }
 
   get sortedCategories(): string[] {
@@ -923,11 +893,11 @@ export class RecipeComponent implements OnInit {
       item.values.some(value => value.toLowerCase() === normalizedTag)
     );
     const groupLabel = this.translateService.instant(group?.labelKey ?? 'recipe.taxonomyGroups.custom');
-    return this.translateService.instant('recipe.tagBadgeTooltip', { value: tag, group: groupLabel });
+    return this.translateService.instant('recipe.tagBadgeTooltip', { value: this.getTagDisplayLabel(tag), group: groupLabel });
   }
 
   getTagDisplayLabel(tag: string): string {
-    return getTaxonomyValueLabel(tag, this.translateService);
+    return getTaxonomyValueLabel(tag, this.translateService, this.recipe.taxonomyLabels);
   }
 
   get sortedTags(): string[] {
@@ -935,17 +905,7 @@ export class RecipeComponent implements OnInit {
   }
 
   formatDuration(totalMinutes: number): string {
-    if (totalMinutes < 60) {
-      return `${totalMinutes} ${this.translateService.instant('recipe.minutesShort')}`;
-    }
-
-    const hours = Math.floor(totalMinutes / 60);
-    const minutes = totalMinutes % 60;
-    if (minutes === 0) {
-      return `${hours} ${this.translateService.instant('recipe.hoursShort')}`;
-    }
-
-    return this.translateService.instant('recipe.hoursMinutesDuration', { hours, minutes });
+    return recipeDuration(totalMinutes, this.translateService);
   }
 
   adjustPortions(change: number): void {
@@ -971,17 +931,14 @@ export class RecipeComponent implements OnInit {
       return '';
     }
 
-    const scale = this.basePortions && this.selectedPortions
-      ? this.selectedPortions / this.basePortions
-      : 1;
-    const scaledAmount = Number(amount) * scale;
+    const scaledAmount = Number(amount) * this.portionScale;
 
     const wholeAmount = Math.floor(scaledAmount);
     if (Math.abs(scaledAmount - wholeAmount - 0.5) < 0.001) {
       return wholeAmount > 0 ? `${wholeAmount} 1/2` : '1/2';
     }
 
-    return new Intl.NumberFormat(undefined, {
+    return new Intl.NumberFormat(this.locale, {
       maximumFractionDigits: 2
     }).format(scaledAmount);
   }
@@ -991,43 +948,24 @@ export class RecipeComponent implements OnInit {
     return Number.isFinite(parsedValue) && parsedValue > 0 ? parsedValue : null;
   }
 
-  getMeasurementAbbreviation(measurement: string) {
-    // 'Pinch or dash', 'Milliliter', 'Liter', 'Teaspoon', 'Tablespoon', 'Cup', 'Gram', 'Kilogram', 'Ounce', 'Pound'
-    switch (measurement) {
-      case 'To taste':
-        return 'to taste'
-      case 'Pinch or dash':
-        return 'Pinch or dash'
-      case 'Piece':
-        return 'pcs'
-      case 'Milliliter':
-        return 'ml'
-      case 'Liter':
-        return 'l'
-      case 'Teaspoon':
-        return 'tsp'
-      case 'Tablespoon':
-        return 'tbs'
-      case 'Cup':
-        return 'cup'
-      case 'Gram':
-        return 'gram'
-      case 'Kilogram':
-        return 'kg'
-      case 'Ounce':
-        return 'oz'
-      case 'Pound':
-        return 'lb'
-      case 'Clove':
-        return 'Cloves'
-      default:
-        return measurement;
-    }
+  private get portionScale(): number {
+    return this.basePortions && this.selectedPortions ? this.selectedPortions / this.basePortions : 1;
   }
 
-  getOrdinalNumber(day: string | null) {
-    var result = Number(day);
-    return result + (result > 0 ? ['th', 'st', 'nd', 'rd'][(result > 3 && result < 21) || result % 10 > 3 ? 0 : result % 10] : '');
+  ingredientNote(ingredient: Ingredient): string {
+    const note = ingredient.description?.trim();
+    if (!note || /^(?:(?:\p{L}\.?){1,2}|\p{L}{3}\.|(?:\p{L}\.){3})$/u.test(note)) return '';
+    return note.toLowerCase() === (ingredient.displayName || ingredient.name).trim().toLowerCase() ? '' : note;
+  }
+
+  getMeasurementAbbreviation(measurement: string, amount: number) {
+    return recipeUnit(measurement, this.translateService, amount * this.portionScale);
+  }
+
+  getGroupLabel(name: string): string {
+    const key = `recipe.ingredientHeadings.${name.trim().toLowerCase()}`;
+    const label = this.translateService.instant(key);
+    return label && label !== key ? label : name;
   }
 
   selectIngredientName(name: string): void {
@@ -1165,6 +1103,8 @@ export class RecipeComponent implements OnInit {
       recipeIngredientId: ingredient.recipeIngredientId,
       groupId: ingredient.groupId,
       name: ingredient.name,
+      displayName: ingredient.displayName,
+      language: ingredient.language,
       description: ingredient.description,
       image: null,
       amount: ingredient.amount,
@@ -1247,7 +1187,7 @@ export class RecipeComponent implements OnInit {
     });
 
     var model: RecipeUpdate = {
-      oldTitle: this.title,
+      oldTitle: this.canonicalRecipe?.title ?? this.title,
       title: recipe.title,
       creator: recipe.creator,
       description: recipe.description,

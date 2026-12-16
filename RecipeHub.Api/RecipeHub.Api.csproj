@@ -38,6 +38,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Content Update="appsettings.Development.local.json" CopyToPublishDirectory="Never" />
     <Content Update="web.config">
       <CopyToOutputDirectory>Always</CopyToOutputDirectory>
     </Content>

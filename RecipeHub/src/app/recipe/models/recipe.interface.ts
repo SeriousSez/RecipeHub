@@ -8,6 +8,7 @@ export interface Recipe {
     description: string;
     instructions: string;
     language?: string;
+    translationPartial?: boolean;
     portions: string;
     preparationMinutes?: number | null;
     cookingMinutes?: number | null;
@@ -32,4 +33,5 @@ export interface Recipe {
     ingredients: Ingredient[];
     categories?: string[];
     tags?: string[];
+    taxonomyLabels?: Record<string, string>;
 }

@@ -45,7 +45,7 @@ const RECIPE_TAXONOMY_VALUE_KEYS: Record<string, string> = {
     'mediterranean': 'mediterranean', 'american': 'american', 'french': 'french', 'greek': 'greek', 'indian': 'indian', 'middle eastern': 'middleEastern',
     'vegetarian': 'vegetarian', 'vegan': 'vegan', 'gluten free': 'glutenFree', 'dairy free': 'dairyFree',
     'winter': 'winter', 'spring': 'spring', 'summer': 'summer', 'autumn': 'autumn',
-    'quick': 'quick', 'easy': 'easy', 'meal prep': 'mealPrep', 'make ahead': 'makeAhead', 'budget': 'budget',
+    'homemade': 'homemade', 'quick': 'quick', 'easy': 'easy', 'meal prep': 'mealPrep', 'make ahead': 'makeAhead', 'budget': 'budget',
     'family friendly': 'familyFriendly', 'kid friendly': 'kidFriendly', 'one pot': 'onePot', 'one pan': 'onePan', 'no cook': 'noCook', 'lunchbox': 'lunchbox', 'no-knead': 'noKnead',
     'healthy': 'healthy', 'high protein': 'highProtein', 'low carb': 'lowCarb', 'high fiber': 'highFiber',
     'christmas': 'christmas', 'easter': 'easter', 'traditional': 'traditional', 'comfort food': 'comfortFood', 'everyday': 'everyday', 'party': 'party',
@@ -57,9 +57,9 @@ export interface TranslateLike {
     instant(key: string): string;
 }
 
-export function getTaxonomyValueLabel(value: string, translateService: TranslateLike): string {
+export function getTaxonomyValueLabel(value: string, translateService: TranslateLike, labels?: Record<string, string>): string {
     const key = RECIPE_TAXONOMY_VALUE_KEYS[value.trim().toLowerCase()];
-    if (!key) return value;
+    if (!key) return labels?.[value] ?? value;
     const label = translateService.instant(`recipe.taxonomyValues.${key}`);
     return label && label !== `recipe.taxonomyValues.${key}` ? label : value;
 }

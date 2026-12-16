@@ -598,7 +598,8 @@
         "backToOverview": "Genel bakışa dön",
         "unableToLoad": "Tarifler şu anda yüklenemiyor. Lütfen sayfayı yenileyin.",
         "translationUnavailable": "Bu tarif seçilen dile çevrilemedi. Lütfen daha sonra tekrar deneyin.",
-        "translationFallbackNotice": "Bu tarif seçilen dilde henüz mevcut değil; bu yüzden şu anda İngilizce sürümünü gösteriyoruz.",
+        "translationFallbackNotice": "Çeviri kullanılamıyor. Tarif özgün dilinde gösteriliyor.",
+        "translationPartialNotice": "Tarifin içeriğini korumak için bazı bölümler özgün dilinde gösteriliyor.",
         "filterLabel": "Filtrele",
         "searchPlaceholder": "Başlık, oluşturan, etiket veya metne göre ara",
         "pantryLabel": "Kiler",
@@ -765,7 +766,20 @@
             "cookingMethod": "Pişirme yöntemi",
             "other": "Diğer"
         },
+        "units": {
+            "Teaspoon": "çay kaşığı",
+            "TeaspoonPlural": "çay kaşığı",
+            "Tablespoon": "yemek kaşığı",
+            "TablespoonPlural": "yemek kaşığı",
+            "ClovePlural": "diş"
+        },
+        "ingredientHeadings": {
+            "topping": "Üst malzemeler",
+            "sauce": "Sos",
+            "dough": "Hamur"
+        },
         "taxonomyValues": {
+            "homemade": "Ev yapımı",
             "breakfast": "Kahvaltı",
             "brunch": "Brunch",
             "lunch": "Öğle Yemeği",

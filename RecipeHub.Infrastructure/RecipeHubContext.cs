@@ -93,14 +93,6 @@ namespace RecipeHub.Infrastructure
                 .HasIndex(rating => new { rating.RecipeId, rating.UserId })
                 .IsUnique();
 
-            modelBuilder.Entity<RecipeRating>()
-                .Property(rating => rating.UserId)
-                .UseCollation("utf8mb4_general_ci");
-
-            modelBuilder.Entity<RecipeRating>()
-                .Property(rating => rating.RecipeId)
-                .UseCollation("utf8mb4_unicode_ci");
-
             modelBuilder.Entity<Favorites>()
                 .HasOne(favorites => favorites.User)
                 .WithMany()

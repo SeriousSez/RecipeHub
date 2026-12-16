@@ -598,7 +598,8 @@
         "backToOverview": "Tagasi ülevaate juurde",
         "unableToLoad": "Retsepte ei õnnestu praegu laadida. Palun värskenda lehte.",
         "translationUnavailable": "Seda retsepti ei saanud valitud keelde tõlkida. Proovi hiljem uuesti.",
-        "translationFallbackNotice": "See retsept ei ole valitud keeles veel saadaval, seega näitame praegu ingliskeelset versiooni.",
+        "translationFallbackNotice": "Tõlge pole saadaval. Näitame retsepti algkeeles.",
+        "translationPartialNotice": "Retsepti sisu säilitamiseks kuvatakse osa teksti algkeeles.",
         "filterLabel": "Filter",
         "searchPlaceholder": "Otsi pealkirja, looja, siltide või teksti järgi",
         "pantryLabel": "Sahver",
@@ -765,7 +766,22 @@
             "cookingMethod": "Valmistusviis",
             "other": "Muud"
         },
+        "units": {
+            "Teaspoon": "tl",
+            "TeaspoonPlural": "tl",
+            "Tablespoon": "spl",
+            "TablespoonPlural": "spl",
+            "ClovePlural": "küünt",
+            "PiecePlural": "tk",
+            "CupPlural": "tassi"
+        },
+        "ingredientHeadings": {
+            "topping": "Kate",
+            "sauce": "Kaste",
+            "dough": "Tainas"
+        },
         "taxonomyValues": {
+            "homemade": "Kodune",
             "breakfast": "Hommikusöök",
             "brunch": "Brantš",
             "lunch": "Lõunasöök",

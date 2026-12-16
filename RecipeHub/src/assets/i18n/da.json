@@ -598,7 +598,8 @@
         "backToOverview": "Tilbage til oversigt",
         "unableToLoad": "Kan ikke indlæse opskrifter lige nu. Genindlæs siden.",
         "translationUnavailable": "Opskriften kunne ikke oversættes til det valgte sprog. Prøv igen senere.",
-        "translationFallbackNotice": "Denne opskrift er endnu ikke tilgængelig på det valgte sprog, så vi viser den engelske version indtil videre.",
+        "translationFallbackNotice": "Oversættelsen er ikke tilgængelig. Opskriften vises på originalsproget.",
+        "translationPartialNotice": "Nogle dele vises på originalsproget for at bevare opskriftens indhold.",
         "filterLabel": "Filter",
         "searchPlaceholder": "Søg efter titel, ophavsmand, tags eller tekst",
         "pantryLabel": "Spisekammer",
@@ -765,7 +766,21 @@
             "cookingMethod": "Tilberedningsmetode",
             "other": "Andre"
         },
+        "units": {
+            "Teaspoon": "tsk.",
+            "TeaspoonPlural": "tsk.",
+            "Tablespoon": "spsk.",
+            "TablespoonPlural": "spsk.",
+            "ClovePlural": "fed",
+            "CupPlural": "kopper"
+        },
+        "ingredientHeadings": {
+            "topping": "Fyld",
+            "sauce": "Sauce",
+            "dough": "Dej"
+        },
         "taxonomyValues": {
+            "homemade": "Hjemmelavet",
             "breakfast": "Morgenmad",
             "brunch": "Brunch",
             "lunch": "Frokost",

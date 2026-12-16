@@ -8,26 +8,10 @@ namespace RecipeHub.Infrastructure.Migrations
     {
         protected override void Up(MigrationBuilder migrationBuilder)
         {
-            migrationBuilder.AddColumn<string>(
-                name: "Language",
-                table: "Ingredients",
-                type: "longtext",
-                nullable: true)
-                .Annotation("MySql:CharSet", "utf8mb4");
-
-            migrationBuilder.AddColumn<string>(
-                name: "Language",
-                table: "GroceryIngredients",
-                type: "longtext",
-                nullable: true)
-                .Annotation("MySql:CharSet", "utf8mb4");
-
-            migrationBuilder.AddColumn<string>(
-                name: "Language",
-                table: "FridgeGroceries",
-                type: "longtext",
-                nullable: true)
-                .Annotation("MySql:CharSet", "utf8mb4");
+            // Some installations have no fridge tables. MySQL may also have committed
+            // the first two ALTERs before a previous migration attempt failed.
+            foreach (var table in new[] { "Ingredients", "GroceryIngredients", "FridgeGroceries" })
+                MySqlSchema.AddColumnIfMissing(migrationBuilder, table, "Language", "longtext CHARACTER SET utf8mb4 NULL");
         }
 
         protected override void Down(MigrationBuilder migrationBuilder)
@@ -40,9 +24,8 @@ namespace RecipeHub.Infrastructure.Migrations
                 name: "Language",
                 table: "GroceryIngredients");
 
-            migrationBuilder.DropColumn(
-                name: "Language",
-                table: "FridgeGroceries");
+            MySqlSchema.Execute(migrationBuilder,
+                "IF(EXISTS(SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'FridgeGroceries' AND COLUMN_NAME = 'Language'), 'ALTER TABLE FridgeGroceries DROP COLUMN Language', 'SELECT 1')");
         }
     }
 }

@@ -309,7 +309,7 @@
                 {{recipe.title}}
                 <div class="recipe-list-nutrition" *ngIf="getNutritionHighlights(recipe).length > 0">
                   <span *ngFor="let highlight of getNutritionHighlights(recipe)">
-                    <strong *ngIf="highlight.value != null">{{ highlight.value | number:'1.0-2' }} {{ highlight.unit }}</strong>
+                    <strong *ngIf="highlight.value != null">{{ highlight.value | number:'1.0-2':locale }} {{ highlight.unit }}</strong>
                     <strong *ngIf="highlight.value == null">{{ 'recipe.nutritionNotEstimated' | translate }}</strong>
                     {{ highlight.labelKey | translate }} · {{ 'recipe.nutritionPerServing' | translate }}
                   </span>

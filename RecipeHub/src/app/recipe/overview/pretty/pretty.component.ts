@@ -1,3 +1,4 @@
+import { recipeDate, recipeDuration } from '../../models/recipe-format';
 import { Component, EventEmitter, Input, OnInit, Output } from '@angular/core';
 import { DatePipe } from '@angular/common'
 import { UserService } from 'src/app/shared/services/user.service';
@@ -17,6 +18,7 @@ import { getRecipeNutritionHighlights, RecipeNutritionHighlight, RECIPE_CATEGORY
   standalone: false
 })
 export class PrettyComponent implements OnInit {
+  public get locale(): string { return this.translateService.currentLang || 'en'; }
   @Input() recipes: Recipe[] = [];
   @Input() favoredRecipes: Recipe[] = [];
   @Input() selectedRecipes: Recipe[] = [];
@@ -87,7 +89,7 @@ export class PrettyComponent implements OnInit {
   }
 
   displayDateOnly(created: string) {
-    return this.utilityService.displayDateOnly(created);
+    return recipeDate(created, this.locale);
   }
 
   getVisibleBadges(recipe: Recipe): Array<{ value: string, cssClass: string, label: string, displayValue: string }> {
@@ -105,7 +107,7 @@ export class PrettyComponent implements OnInit {
         );
         const groupLabel = this.translateService.instant(group?.labelKey ?? 'recipe.taxonomyGroups.custom');
         const label = this.translateService.instant('recipe.categoryBadgeTooltip', { group: groupLabel });
-        badges.push({ value: category, cssClass: `recipe-category recipe-category-${group?.id ?? 'other'}`, label, displayValue: getTaxonomyValueLabel(category, this.translateService) });
+        badges.push({ value: category, cssClass: `recipe-category recipe-category-${group?.id ?? 'other'}`, label, displayValue: getTaxonomyValueLabel(category, this.translateService, recipe.taxonomyLabels) });
       }
     });
 
@@ -118,7 +120,7 @@ export class PrettyComponent implements OnInit {
         );
         const groupLabel = this.translateService.instant(group?.labelKey ?? 'recipe.taxonomyGroups.custom');
         const label = this.translateService.instant('recipe.tagBadgeTooltip', { group: groupLabel });
-        badges.push({ value: tag, cssClass: `recipe-tag recipe-tag-${group?.id ?? 'other'}`, label, displayValue: getTaxonomyValueLabel(tag, this.translateService) });
+        badges.push({ value: tag, cssClass: `recipe-tag recipe-tag-${group?.id ?? 'other'}`, label, displayValue: getTaxonomyValueLabel(tag, this.translateService, recipe.taxonomyLabels) });
       }
     });
 
@@ -167,12 +169,7 @@ export class PrettyComponent implements OnInit {
   }
 
   private formatDuration(minutes: number): string {
-    if (minutes <= 0) return '';
-    if (minutes < 60) return `${minutes} min`;
-
-    const hours = Math.floor(minutes / 60);
-    const remainingMinutes = minutes % 60;
-    return remainingMinutes > 0 ? `${hours} hr ${remainingMinutes} min` : `${hours} hr`;
+    return minutes > 0 ? recipeDuration(minutes, this.translateService) : '';
   }
 
   getIngredientMatchSummary(recipe: Recipe) {

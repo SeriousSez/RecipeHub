@@ -11,6 +11,7 @@ namespace RecipeHub.Domain.Responses
         public string Description { get; set; }
         public string Instructions { get; set; }
         public string Language { get; set; }
+        public bool TranslationPartial { get; set; }
         public string Portions { get; set; }
         public int? PreparationMinutes { get; set; }
         public int? CookingMinutes { get; set; }
@@ -32,6 +33,7 @@ namespace RecipeHub.Domain.Responses
         public int RatingCount { get; set; }
         public List<string> Categories { get; set; } = new List<string>();
         public List<string> Tags { get; set; } = new List<string>();
+        public Dictionary<string, string> TaxonomyLabels { get; set; }
         public DateTime Created { get; set; }
         public DateTime? LastUpdated { get; set; }
         public ImageResponse Image { get; set; }

@@ -554,8 +554,8 @@
               <section *ngFor="let group of previewIngredientGroups" class="preview-ingredient-group">
                 <h3 *ngIf="group.name" class="preview-ingredient-group-title">{{ group.name }}</h3>
                 <p *ngFor="let ingredient of group.ingredients" class="preview-ingredient-item">
-                  {{ ingredient.name }} <span *ngIf="ingredient.amount || ingredient.amountType === 'To taste'">- <i><ng-container *ngIf="ingredient.amountType !== 'To taste'">{{ formatPreviewIngredientAmount(ingredient.amount) }} </ng-container>{{
-                      getPreviewMeasurementAbbreviation(ingredient.amountType) }}</i></span>
+                  {{ ingredientOptionLabels[ingredient.name] || ingredient.name }} <span *ngIf="ingredient.amount || ingredient.amountType === 'To taste'">- <i><ng-container *ngIf="ingredient.amountType !== 'To taste'">{{ formatPreviewIngredientAmount(ingredient.amount) }} </ng-container>{{
+                      getPreviewMeasurementAbbreviation(ingredient.amountType, ingredient.amount) }}</i></span>
                 </p>
               </section>
             </div>

@@ -1,3 +1,4 @@
+import { configureComponentTest } from 'src/app/testing/component-test';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 
 import { GroceryIngredientOffer, GroceryOfferSearchResponse } from 'src/app/shared/models/grocery-offer-search.interface';
@@ -7,12 +8,7 @@ describe('GroceryComponent', () => {
   let component: GroceryComponent;
   let fixture: ComponentFixture<GroceryComponent>;
 
-  beforeEach(async () => {
-    await TestBed.configureTestingModule({
-      declarations: [ GroceryComponent ]
-    })
-    .compileComponents();
-  });
+  beforeEach(configureComponentTest);
 
   beforeEach(() => {
     fixture = TestBed.createComponent(GroceryComponent);

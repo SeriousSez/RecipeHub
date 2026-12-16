@@ -453,6 +453,13 @@
     font-size: 0.95rem;
 }
 
+.recipe-detail-description {
+    margin: 0 0 1rem;
+    max-width: 75ch;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+}
+
 .recipe-detail-meta {
     display: flex;
     align-items: center;
@@ -950,6 +957,13 @@
     line-height: 1.45;
     cursor: pointer;
     transition: color 160ms ease, opacity 160ms ease, background-color 160ms ease;
+}
+
+.recipe-ingredient-note {
+    display: block;
+    margin-top: 0.15rem;
+    font-size: 0.84em;
+    opacity: 0.84;
 }
 
 .recipe-ingredient-item:hover {

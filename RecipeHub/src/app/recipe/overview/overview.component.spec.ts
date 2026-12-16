@@ -1,22 +1,24 @@
-import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { configureComponentTest } from 'src/app/testing/component-test';
+import { HttpTestingController } from '@angular/common/http/testing';
+import { ComponentFixture, TestBed, fakeAsync, tick } from '@angular/core/testing';
 
 import { OverviewComponent } from './overview.component';
 
 describe('OverviewComponent', () => {
   let component: OverviewComponent;
+  let http: HttpTestingController;
   let fixture: ComponentFixture<OverviewComponent>;
 
-  beforeEach(async () => {
-    await TestBed.configureTestingModule({
-      declarations: [OverviewComponent]
-    })
-      .compileComponents();
-  });
+  beforeEach(configureComponentTest);
 
   beforeEach(() => {
+    spyOn(Storage.prototype, 'getItem').and.returnValue(null);
+    spyOn(Storage.prototype, 'setItem');
+    http = TestBed.inject(HttpTestingController);
     fixture = TestBed.createComponent(OverviewComponent);
     component = fixture.componentInstance;
     fixture.detectChanges();
+    http.expectOne(req => req.url.includes('/recipe/paged?')).flush({ items: [], totalCount: 0 });
   });
 
   it('should create', () => {
@@ -34,7 +36,7 @@ describe('OverviewComponent', () => {
     ]);
     expect(component.availableTagGroups).toEqual([
       { id: 'practical', labelKey: 'recipe.taxonomyGroups.practical', values: ['Budget'] },
-      { id: 'features', labelKey: 'recipe.taxonomyGroups.features', values: ['Baked'] },
+      { id: 'cookingMethod', labelKey: 'recipe.taxonomyGroups.cookingMethod', values: ['Baked'] },
       { id: 'other', labelKey: 'recipe.taxonomyGroups.other', values: ['Legacy tag'] }
     ]);
   });
@@ -91,6 +93,10 @@ describe('OverviewComponent', () => {
       }
     ];
 
+    // The full ingredient list is filtered locally in pantry mode.
+    component.pantryIngredients = 'eggs, lettuce, pasta';
+    component.showPantryMatches = true;
+    component.matchingRecipes = component.recipeList;
     component.categoryFilter = 'breakfast';
     component.tagFilter = 'quick';
     component.searchTerm = 'egg';
@@ -146,7 +152,7 @@ describe('OverviewComponent', () => {
     expect(component.getIngredientMatchScore(component.recipeList[0])).toBe(1);
   });
 
-  it('shows only pantry matches when enabled and restores all recipes when disabled', () => {
+  it('shows only pantry matches when enabled and restores all recipes when disabled', fakeAsync(() => {
     component.pantryIngredients = 'eggs, spinach';
     component.recipeList = [
       {
@@ -178,6 +184,7 @@ describe('OverviewComponent', () => {
     ];
 
     component.togglePantryMatches();
+    http.expectOne(req => req.url.includes('/recipe/getallwithingredients?language=English')).flush(component.recipeList);
 
     expect(component.showPantryMatches).toBeTrue();
     expect(component.shownRecipes.length).toBe(1);
@@ -186,8 +193,10 @@ describe('OverviewComponent', () => {
 
     component.togglePantryMatches();
 
+    tick(300);
+    http.expectOne(req => req.url.includes('/recipe/paged?')).flush({ items: component.recipeList, totalCount: 2 });
     expect(component.showPantryMatches).toBeFalse();
     expect(component.shownRecipes.length).toBe(2);
     expect(component.pantryButtonLabel).toBe('Show matching recipes');
-  });
+  }));
 });

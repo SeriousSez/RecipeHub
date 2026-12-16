@@ -17,7 +17,7 @@ namespace RecipeHub.Infrastructure.Migrations
             migrationBuilder.Sql("DEALLOCATE PREPARE recipe_fk_drop_statement;");
             migrationBuilder.Sql("SET @recipe_id_charset = (SELECT CHARACTER_SET_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'Recipes' AND COLUMN_NAME = 'Id' LIMIT 1);");
             migrationBuilder.Sql("SET @recipe_id_collation = (SELECT COLLATION_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'Recipes' AND COLUMN_NAME = 'Id' LIMIT 1);");
-            migrationBuilder.Sql("SET @favorites_recipe_id_sql = CONCAT('ALTER TABLE `Favorites` MODIFY COLUMN `RecipeId` char(36) CHARACTER SET ', @recipe_id_charset, ' COLLATE ', @recipe_id_collation, ' NULL');");
+            migrationBuilder.Sql("SET @favorites_recipe_id_sql = CONCAT('ALTER TABLE `Favorites` ', IF(EXISTS(SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'Favorites' AND COLUMN_NAME = 'RecipeId'), 'MODIFY', 'ADD'), ' COLUMN `RecipeId` char(36) CHARACTER SET ', @recipe_id_charset, ' COLLATE ', @recipe_id_collation, ' NULL');");
             migrationBuilder.Sql("PREPARE favorites_recipe_id_statement FROM @favorites_recipe_id_sql;");
             migrationBuilder.Sql("EXECUTE favorites_recipe_id_statement;");
             migrationBuilder.Sql("DEALLOCATE PREPARE favorites_recipe_id_statement;");

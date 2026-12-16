@@ -14,7 +14,6 @@ namespace RecipeHub.Api.Services
 {
     public class RecipeTranslationQueue : BackgroundService, IRecipeTranslationQueue
     {
-        private static readonly string[] SupportedLanguages = { "Danish", "English", "Estonian", "Turkish" };
         private readonly Channel<TranslationJob> _jobs = Channel.CreateBounded<TranslationJob>(new BoundedChannelOptions(250)
         {
             FullMode = BoundedChannelFullMode.Wait,
@@ -33,35 +32,14 @@ namespace RecipeHub.Api.Services
 
         public void Enqueue(IEnumerable<Guid> recipeIds, string preferredLanguage = null)
         {
-            var languages = SupportedLanguages.AsEnumerable();
-            if (!string.IsNullOrWhiteSpace(preferredLanguage))
-            {
-                languages = new[] { preferredLanguage }.Concat(SupportedLanguages)
-                    .Distinct(StringComparer.OrdinalIgnoreCase);
-            }
+            // New/edited recipes warm every locale. A page read only requests the locale being viewed.
+            var languages = preferredLanguage == null
+                ? RecipeLanguages.Supported
+                : new[] { RecipeLanguages.Normalize(preferredLanguage) };
 
-            foreach (var recipeId in recipeIds?.Distinct() ?? Enumerable.Empty<Guid>())
+            foreach (var recipeId in recipeIds.Distinct())
             {
                 foreach (var language in languages)
-                {
-                    var key = $"{recipeId}:{language}";
-                    if (_queued.TryAdd(key, 0))
-                    {
-                        if (!_jobs.Writer.TryWrite(new TranslationJob(recipeId, language, key)))
-                            _queued.TryRemove(key, out _);
-                    }
-                }
-            }
-        }
-
-        public void EnqueueRemaining(IEnumerable<Guid> recipeIds, string completedLanguage)
-        {
-            var remainingLanguages = SupportedLanguages
-                .Where(language => !language.Equals(completedLanguage, StringComparison.OrdinalIgnoreCase));
-
-            foreach (var recipeId in recipeIds?.Distinct() ?? Enumerable.Empty<Guid>())
-            {
-                foreach (var language in remainingLanguages)
                 {
                     var key = $"{recipeId}:{language}";
                     if (_queued.TryAdd(key, 0) && !_jobs.Writer.TryWrite(new TranslationJob(recipeId, language, key)))
@@ -80,7 +58,7 @@ namespace RecipeHub.Api.Services
                     var recipeService = scope.ServiceProvider.GetRequiredService<IRecipeService>();
                     var translationService = scope.ServiceProvider.GetRequiredService<IRecipeTranslationService>();
                     var recipe = await recipeService.Get(job.RecipeId);
-                    if (recipe != null && !string.Equals(recipe.Language, job.Language, StringComparison.OrdinalIgnoreCase))
+                    if (recipe != null)
                     {
                         await translationService.TranslateAsync(recipe, job.Language);
                     }

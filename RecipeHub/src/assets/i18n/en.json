@@ -618,7 +618,8 @@
         "backToOverview": "Back to overview",
         "unableToLoad": "Unable to load recipes right now. Please refresh the page.",
         "translationUnavailable": "This recipe could not be translated into the selected language. Please try again later.",
-        "translationFallbackNotice": "This recipe is not available in the selected language yet, so we are showing the English version for now.",
+        "translationFallbackNotice": "Translation is unavailable. Showing the original recipe.",
+        "translationPartialNotice": "Some parts are shown in the original language to preserve the recipe.",
         "filterLabel": "Filter",
         "searchPlaceholder": "Search by title, creator, tags, or text",
         "pantryLabel": "Pantry",
@@ -785,7 +786,22 @@
             "cookingMethod": "Cooking method",
             "other": "Other"
         },
+        "units": {
+            "Teaspoon": "tsp",
+            "TeaspoonPlural": "tsp",
+            "Tablespoon": "tbsp",
+            "TablespoonPlural": "tbsp",
+            "ClovePlural": "cloves",
+            "PiecePlural": "pcs",
+            "CupPlural": "cups"
+        },
+        "ingredientHeadings": {
+            "topping": "Toppings",
+            "sauce": "Sauce",
+            "dough": "Dough"
+        },
         "taxonomyValues": {
+            "homemade": "Homemade",
             "breakfast": "Breakfast",
             "brunch": "Brunch",
             "lunch": "Lunch",

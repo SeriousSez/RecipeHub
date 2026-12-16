@@ -130,6 +130,10 @@ namespace RecipeHub
             services.AddHttpClient<LocalStableDiffusionIngredientImageGenerator>();
             services.AddHttpClient<WikipediaIngredientImageGenerator>();
             services.AddHttpClient<IRecipeNutritionEstimator, RecipeNutritionEstimator>();
+            services.AddHttpContextAccessor();
+            services.AddSingleton<RecipeTranslationQueue>();
+            services.AddSingleton<IRecipeTranslationQueue>(sp => sp.GetRequiredService<RecipeTranslationQueue>());
+            services.AddHostedService(sp => sp.GetRequiredService<RecipeTranslationQueue>());
             services.AddHttpClient<IRecipeTranslationService, OpenAiRecipeTranslationService>(client =>
             {
                 client.Timeout = TimeSpan.FromSeconds(Configuration.GetValue("RecipeTranslation:TimeoutSeconds", 120));
@@ -311,6 +315,9 @@ namespace RecipeHub
             }
 
             logger.LogInformation("RecipeHub runtime environment: {EnvironmentName}; database target: Server={Server}; Database={Database}", env.EnvironmentName, server, database);
+
+            if (OpenAiRecipeTranslationService.GetApiKey(Configuration) == null)
+                logger.LogWarning("No OpenAI key configured. Recipe translations will use saved content and local fallbacks.");
 
             // Add exception handling first to catch errors
             if (env.IsDevelopment())

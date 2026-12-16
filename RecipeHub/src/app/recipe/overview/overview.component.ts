@@ -1,12 +1,13 @@
 import { Component, HostListener, OnInit } from '@angular/core';
-import { DatePipe } from '@angular/common'
+import { recipeDate } from '../models/recipe-format';
 import { Recipe } from '../models/recipe.interface';
+import { RecipePagedQuery } from '../models/recipe-paged.interface';
 import { RecipeService } from '../services/recipe.service';
 import { ActivatedRoute, Router } from '@angular/router';
 import { UserService } from 'src/app/shared/services/user.service';
 import { FavoriteService } from 'src/app/shared/services/favorite.service';
 import { Favorites } from 'src/app/shared/models/favorites.interface';
-import { forkJoin, Subscription } from 'rxjs';
+import { forkJoin, Subscription, switchMap, timer } from 'rxjs';
 import { Ingredient } from '../models/ingredient.interface';
 import { GroceryService } from 'src/app/shared/services/grocery.service';
 import { UserSettings } from 'src/app/account/models/user-settings.interface';
@@ -23,6 +24,7 @@ import { LanguageService } from 'src/app/shared/services/language.service';
   standalone: false
 })
 export class OverviewComponent implements OnInit {
+  public get locale(): string { return this.translateService.currentLang || 'en'; }
   private readonly pantryStorageKey = 'recipehub-pantry-ingredients';
   private readonly filterStorageKey = 'recipehub-overview-filters';
 
@@ -49,6 +51,7 @@ export class OverviewComponent implements OnInit {
   public currentPage: number = 1;
   public totalCount: number = 0;
   private searchDebounceTimer?: ReturnType<typeof setTimeout>;
+  private translationRefresh?: Subscription;
 
   public get visibleRecipes(): Recipe[] {
     return this.showPantryMatches ? this.shownRecipes.slice(0, this.visibleCount) : this.shownRecipes;
@@ -274,7 +277,7 @@ export class OverviewComponent implements OnInit {
   private queryParamsSubscription?: Subscription;
   private recipeGuideRequested = false;
 
-  constructor(private recipeService: RecipeService, private userService: UserService, private favoriteService: FavoriteService, private groceryService: GroceryService, private datepipe: DatePipe, private router: Router, private route: ActivatedRoute, private utilityService: UtilityService, private translateService: TranslateService, private languageService: LanguageService, private recipeDraftService: RecipeDraftService) { }
+  constructor(private recipeService: RecipeService, private userService: UserService, private favoriteService: FavoriteService, private groceryService: GroceryService, private router: Router, private route: ActivatedRoute, private utilityService: UtilityService, private translateService: TranslateService, private languageService: LanguageService, private recipeDraftService: RecipeDraftService) { }
 
   ngOnInit(): void {
     this.loadPantryIngredients();
@@ -302,7 +305,10 @@ export class OverviewComponent implements OnInit {
     this.subscription = this.userService.authStatus$.subscribe(status => this.isAuthenticated = status);
     this.settingsSubscription = this.userService.settings$.subscribe(settings => this.settings = settings);
     this.languageSubscription = this.translateService.onLangChange.subscribe(() => {
+      this.translationRefresh?.unsubscribe();
       this.matchingRecipes = null;
+      this.matchingLoading = false;
+      this.pageRequestSequence++;
       if (this.showPantryMatches && this.pantryIngredients.trim()) {
         this.loadMatchingRecipes(true);
         return;
@@ -386,6 +392,9 @@ export class OverviewComponent implements OnInit {
   }
 
   ngOnDestroy() {
+    this.pageRequestSequence++;
+    this.translationRefresh?.unsubscribe();
+    if (this.searchDebounceTimer) clearTimeout(this.searchDebounceTimer);
     // prevent memory leak when component is destroyed
     this.subscription?.unsubscribe();
     this.settingsSubscription?.unsubscribe();
@@ -408,6 +417,7 @@ export class OverviewComponent implements OnInit {
   }
 
   private fetchPage(reset: boolean): void {
+    this.translationRefresh?.unsubscribe();
     const requestSequence = ++this.pageRequestSequence;
 
     if (reset) {
@@ -430,7 +440,7 @@ export class OverviewComponent implements OnInit {
       ? Math.max(this.pageSize, this.shownRecipes.length)
       : this.pageSize;
 
-    this.recipeService.getRecipesPaged({
+    const query: RecipePagedQuery = {
       page: this.currentPage,
       pageSize: effectivePageSize,
       search: this.searchTerm || undefined,
@@ -442,13 +452,15 @@ export class OverviewComponent implements OnInit {
       creator: creatorParam,
       favoriteIds: favoriteIdsParam,
       language: this.getRecipeLanguage()
-    }).subscribe({
+    };
+    this.recipeService.getRecipesPaged(query).subscribe({
       next: result => {
         if (requestSequence !== this.pageRequestSequence) return;
 
         const items = Array.isArray(result?.items) ? result.items : [];
         this.shownRecipes = reset ? items : [...this.shownRecipes, ...items];
         this.totalCount = result?.totalCount ?? this.shownRecipes.length;
+          this.refreshPendingTranslations({ ...query, page: 1, pageSize: this.shownRecipes.length }, requestSequence);
 
         if (reset && this.recipeGuideRequested && items.length > 0) {
           this.recipeGuideRequested = false;
@@ -494,8 +506,27 @@ export class OverviewComponent implements OnInit {
     });
   }
 
+  // A cold page returns the originals while the background worker fills missing translations.
+  private refreshPendingTranslations(query: RecipePagedQuery, sequence: number, attempt = 0): void {
+    if (attempt >= 3 || this.showPantryMatches || !this.shownRecipes.some(recipe =>
+      recipe.language && this.languageService.toRecipeLanguage(recipe.language) !== query.language)) return;
+
+    this.translationRefresh = timer(5000 * 2 ** attempt).pipe(
+      switchMap(() => this.recipeService.getRecipesPaged(query))
+    ).subscribe({
+      next: result => {
+        if (sequence !== this.pageRequestSequence || this.showPantryMatches) return;
+        if (Array.isArray(result?.items) && result.items.length === this.shownRecipes.length) {
+          this.shownRecipes = result.items;
+          this.refreshPendingTranslations(query, sequence, attempt + 1);
+        }
+      },
+      error: () => { /* Keep the original cards available if the refresh fails. */ }
+    });
+  }
+
   private getRecipeLanguage(): string {
-    return { da: 'Danish', et: 'Estonian', tr: 'Turkish' }[this.languageService.getCurrentLanguage()] ?? 'English';
+    return this.languageService.toRecipeLanguage(this.translateService.currentLang || this.languageService.getCurrentLanguage());
   }
 
   private getSortCollator(): Intl.Collator {
@@ -721,7 +752,7 @@ export class OverviewComponent implements OnInit {
   }
 
   displayDateOnly(created: string) {
-    return this.datepipe.transform(created, 'dd-MM-yyyy');
+    return recipeDate(created, this.translateService.currentLang);
   }
 
   getNutritionHighlights(recipe: Recipe): RecipeNutritionHighlight[] {
@@ -810,8 +841,10 @@ export class OverviewComponent implements OnInit {
 
     this.matchingLoading = true;
 
-    this.recipeService.getRecipesWithIngredients(this.getRecipeLanguage()).subscribe({
+    const language = this.getRecipeLanguage();
+    this.recipeService.getRecipesWithIngredients(language).subscribe({
       next: recipes => {
+        if (this.getRecipeLanguage() !== language) return;
         this.matchingRecipes = Array.isArray(recipes) ? recipes : [];
         this.matchingLoading = false;
         this.showPantryMatches = this.showPantryMatches || activateWhenReady;
@@ -822,6 +855,7 @@ export class OverviewComponent implements OnInit {
         }
       },
       error: () => {
+        if (this.getRecipeLanguage() !== language) return;
         this.matchingLoading = false;
         this.showPantryMatches = false;
         this.loading = false;

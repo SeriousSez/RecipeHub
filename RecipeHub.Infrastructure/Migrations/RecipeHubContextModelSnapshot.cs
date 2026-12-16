@@ -751,13 +751,11 @@ namespace RecipeHub.Infrastructure.Migrations
                         .HasColumnType("int");
 
                     b.Property<Guid>("RecipeId")
-                        .HasColumnType("char(36)")
-                        .UseCollation("utf8mb4_unicode_ci");
+                        .HasColumnType("char(36)");
 
                     b.Property<string>("UserId")
                         .IsRequired()
-                        .HasColumnType("varchar(255)")
-                        .UseCollation("utf8mb4_general_ci");
+                        .HasColumnType("varchar(255)");
 
                     b.HasKey("Id");
 

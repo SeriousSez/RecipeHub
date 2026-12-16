@@ -1,3 +1,4 @@
+import { recipeDuration, recipePortions, recipeUnit } from '../models/recipe-format';
 import { Component, OnInit } from '@angular/core';
 import { Router } from '@angular/router';
 import { TranslateService } from '@ngx-translate/core';
@@ -45,17 +46,22 @@ export class RecipeGeneratePreviewComponent implements OnInit {
         return !!draft && [draft.calories, draft.proteinGrams, draft.carbohydrateGrams, draft.fatGrams, draft.fiberGrams, draft.sugarGrams, draft.sodiumMilligrams].some(value => value != null);
     }
 
+    public get locale(): string { return this.translateService.currentLang || 'en'; }
+
     public formatDuration(totalMinutes: number | null): string {
-        if (totalMinutes == null) return '';
-        const hours = Math.floor(totalMinutes / 60);
-        const minutes = totalMinutes % 60;
-        if (hours === 0) return `${minutes} ${this.translateService.instant('recipe.minutesShort')}`;
-        if (minutes === 0) return `${hours} ${this.translateService.instant('recipe.hoursShort')}`;
-        return `${hours} ${this.translateService.instant('recipe.hoursShort')} ${minutes} ${this.translateService.instant('recipe.minutesShort')}`;
+        return recipeDuration(totalMinutes, this.translateService);
+    }
+
+    public formatPortions(portions: string): string {
+        return recipePortions(portions, this.translateService);
+    }
+
+    public formatUnit(unit: string, amount: number): string {
+        return recipeUnit(unit, this.translateService, amount);
     }
 
     public getScaledIngredientAmount(amount: number): string {
-        return Number.isInteger(amount) ? `${amount}` : amount.toFixed(2).replace(/\.?0+$/, '');
+        return new Intl.NumberFormat(this.locale, { maximumFractionDigits: 2 }).format(amount);
     }
 
     public useThisRecipe(): void {

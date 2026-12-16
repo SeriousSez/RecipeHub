@@ -7,10 +7,8 @@ namespace RecipeHub.Infrastructure.Migrations
     {
         protected override void Up(MigrationBuilder migrationBuilder)
         {
-            migrationBuilder.DropIndex(
-                name: "IX_Recipes_ImageId",
-                table: "Recipes");
-
+            // The initial index supports FK_Recipes_Images_ImageId. Keep it throughout the
+            // migration. The current model also permits recipes to share an image.
             migrationBuilder.AddColumn<Guid>(
                 name: "GroceryPlanId",
                 table: "Recipes",
@@ -104,12 +102,6 @@ namespace RecipeHub.Infrastructure.Migrations
                 column: "GroceryPlanId");
 
             migrationBuilder.CreateIndex(
-                name: "IX_Recipes_ImageId",
-                table: "Recipes",
-                column: "ImageId",
-                unique: true);
-
-            migrationBuilder.CreateIndex(
                 name: "IX_GroceryIngredients_GroceryListId",
                 table: "GroceryIngredients",
                 column: "GroceryListId");
@@ -157,18 +149,9 @@ namespace RecipeHub.Infrastructure.Migrations
                 name: "IX_Recipes_GroceryPlanId",
                 table: "Recipes");
 
-            migrationBuilder.DropIndex(
-                name: "IX_Recipes_ImageId",
-                table: "Recipes");
-
             migrationBuilder.DropColumn(
                 name: "GroceryPlanId",
                 table: "Recipes");
-
-            migrationBuilder.CreateIndex(
-                name: "IX_Recipes_ImageId",
-                table: "Recipes",
-                column: "ImageId");
         }
     }
 }

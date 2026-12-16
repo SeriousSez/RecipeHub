@@ -38,6 +38,7 @@ jobs:
           filters: |
             api:
               - 'RecipeHub.Api/**'
+              - 'tests/RecipeHub.TranslationTests/**'
               - 'RecipeHub.ApplicationService/**'
               - 'RecipeHub.Domain/**'
               - 'RecipeHub.Infrastructure/**'
@@ -61,11 +62,101 @@ jobs:
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
 
+      - name: Restore and build API
+        run: |
+          dotnet restore
+          dotnet build --configuration Release --no-restore
+
+      - name: Test recipe translations with simulated provider responses
+        run: dotnet test tests/RecipeHub.TranslationTests --configuration Release --no-build --no-restore
+
+      - name: Publish API
+        id: publish
+        run: |
+          dotnet publish ${{ env.PROJECT_PATH }} `
+            --configuration Release `
+            --runtime ${{ env.RUNTIME_IDENTIFIER }} `
+            --self-contained true `
+            -p:CopyLocalLockFileAssemblies=true `
+            --output ${{ env.PUBLISH_PATH }}
+          echo "publish_path=${{ env.PUBLISH_PATH }}" >> $env:GITHUB_OUTPUT
+
+      - name: Upload API artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: api-publish
+          path: ${{ env.PUBLISH_PATH }}/
+
+  build-web:
+    needs: detect-changes
+    if: needs.detect-changes.outputs.web == 'true' || github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: ${{ env.ANGULAR_WORKING_DIR }}/package-lock.json
+
+      - name: Install Angular dependencies
+        working-directory: ${{ env.ANGULAR_WORKING_DIR }}
+        run: npm ci
+
+      - name: Run Angular tests
+        working-directory: ${{ env.ANGULAR_WORKING_DIR }}
+        run: npm test -- --watch=false --browsers=ChromeHeadless
+
+      - name: Inject Google Maps API key
+        working-directory: ${{ env.ANGULAR_WORKING_DIR }}
+        env:
+          GOOGLE_MAPS_API_KEY: ${{ secrets['GOOGLE_MAPS_API_KEY'] }}
+        shell: pwsh
+        run: |
+          (Get-Content src/environments/environment.prod.ts) -replace '\$\{GOOGLE_MAPS_API_KEY\}', $env:GOOGLE_MAPS_API_KEY | Set-Content src/environments/environment.prod.ts
+
+      - name: Build Angular app
+        working-directory: ${{ env.ANGULAR_WORKING_DIR }}
+        run: npm run build-prod
+
+      - name: Ensure Angular web.config is present
+        working-directory: ${{ env.ANGULAR_WORKING_DIR }}
+        shell: pwsh
+        run: |
+          $dist = Join-Path "dist/RecipeHub/browser" "web.config"
+          if (-not (Test-Path $dist)) {
+            Copy-Item "src/web.config" $dist -Force
+          }
+
+      - name: Upload Web artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-dist
+          path: ${{ env.ANGULAR_DIST_PATH }}/
+
+  deploy-api:
+    runs-on: windows-latest
+    needs: [detect-changes, build-api, build-web]
+    if: >-
+      ${{ !cancelled() && needs.build-api.result == 'success' &&
+      (needs.build-web.result == 'success' || needs.build-web.result == 'skipped') }}
+
+    steps:
+      - name: Download API artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: api-publish
+          path: ${{ env.PUBLISH_PATH }}/
+
       - name: Generate production appsettings from secrets
-        working-directory: ./RecipeHub.Api
+        working-directory: ${{ env.PUBLISH_PATH }}
         shell: pwsh
         env:
           MYSQL_CONNECTION_STRING: ${{ secrets.MYSQL_CONNECTION_STRING }}
+          RECIPE_TRANSLATION_MODEL: ${{ vars.RECIPE_TRANSLATION_MODEL }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           SHELFATLAS_API_KEY: ${{ secrets.SHELFATLAS_API_KEY }}
           USDA_API_KEY: ${{ secrets.USDA_API_KEY }}
@@ -95,7 +186,9 @@ jobs:
             throw "MYSQL_CONNECTION_STRING must include Server and Database values."
           }
 
-          Write-Host "Production database target: Server=$serverName; Database=$databaseName"
+          if ([string]::IsNullOrWhiteSpace($env:OPENAI_API_KEY)) {
+            Write-Warning "OPENAI_API_KEY is missing. RecipeHub will only have saved translations and local fallbacks."
+          }
 
           $aiProvider = if ([string]::IsNullOrWhiteSpace($env:OPENAI_API_KEY)) { "Wikipedia" } else { "OpenAI" }
 
@@ -121,7 +214,7 @@ jobs:
             RecipeTranslation = @{
               OpenAIApiKey = $env:OPENAI_API_KEY
               OpenAIEndpoint = "https://api.openai.com/v1/chat/completions"
-              OpenAIModel = "gpt-4o-mini"
+              OpenAIModel = if ($env:RECIPE_TRANSLATION_MODEL) { $env:RECIPE_TRANSLATION_MODEL } else { "gpt-6-luna" }
               RateLimitPerMinute = 30
               TimeoutSeconds = 120
             }
@@ -173,103 +266,6 @@ jobs:
 
           $json = $config | ConvertTo-Json -Depth 5
           Set-Content -Path 'appsettings.Production.json' -Value $json -Encoding UTF8
-
-      - name: Restore and build API
-        run: |
-          dotnet restore
-          dotnet build --configuration Release --no-restore
-
-      - name: Publish API
-        id: publish
-        run: |
-          dotnet publish ${{ env.PROJECT_PATH }} `
-            --configuration Release `
-            --runtime ${{ env.RUNTIME_IDENTIFIER }} `
-            --self-contained true `
-            -p:CopyLocalLockFileAssemblies=true `
-            --output ${{ env.PUBLISH_PATH }}
-          echo "publish_path=${{ env.PUBLISH_PATH }}" >> $env:GITHUB_OUTPUT
-
-      - name: Ensure production settings are in publish output
-        shell: pwsh
-        run: |
-          $source = Join-Path $env:GITHUB_WORKSPACE "RecipeHub.Api\appsettings.Production.json"
-          $destination = Join-Path $env:GITHUB_WORKSPACE "${{ env.PUBLISH_PATH }}\appsettings.Production.json"
-
-          if (-not (Test-Path $source)) {
-            throw "Generated appsettings.Production.json was not found at $source"
-          }
-
-          Copy-Item $source $destination -Force
-          if (-not (Test-Path $destination)) {
-            throw "Could not place appsettings.Production.json in the publish output."
-          }
-
-          Write-Host "✅ Production settings included in publish output."
-
-      - name: Upload API artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: api-publish
-          path: ${{ env.PUBLISH_PATH }}/
-
-  build-web:
-    needs: detect-changes
-    if: needs.detect-changes.outputs.web == 'true' || github.event_name == 'workflow_dispatch'
-    runs-on: windows-latest
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: npm
-          cache-dependency-path: ${{ env.ANGULAR_WORKING_DIR }}/package-lock.json
-
-      - name: Install Angular dependencies
-        working-directory: ${{ env.ANGULAR_WORKING_DIR }}
-        run: npm ci
-
-      - name: Inject Google Maps API key
-        working-directory: ${{ env.ANGULAR_WORKING_DIR }}
-        env:
-          GOOGLE_MAPS_API_KEY: ${{ secrets['GOOGLE_MAPS_API_KEY'] }}
-        shell: pwsh
-        run: |
-          (Get-Content src/environments/environment.prod.ts) -replace '\$\{GOOGLE_MAPS_API_KEY\}', $env:GOOGLE_MAPS_API_KEY | Set-Content src/environments/environment.prod.ts
-
-      - name: Build Angular app
-        working-directory: ${{ env.ANGULAR_WORKING_DIR }}
-        run: npm run build-prod
-
-      - name: Ensure Angular web.config is present
-        working-directory: ${{ env.ANGULAR_WORKING_DIR }}
-        shell: pwsh
-        run: |
-          $dist = Join-Path "dist/RecipeHub/browser" "web.config"
-          if (-not (Test-Path $dist)) {
-            Copy-Item "src/web.config" $dist -Force
-          }
-
-      - name: Upload Web artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: web-dist
-          path: ${{ env.ANGULAR_DIST_PATH }}/
-
-  deploy-api:
-    runs-on: windows-latest
-    needs: [detect-changes, build-api]
-    if: needs.detect-changes.outputs.api == 'true' || github.event_name == 'workflow_dispatch'
-
-    steps:
-      - name: Download API artifact
-        uses: actions/download-artifact@v4
-        with:
-          name: api-publish
-          path: ${{ env.PUBLISH_PATH }}/
 
       - name: Verify API artifact for Simply requirements
         shell: pwsh
@@ -333,7 +329,7 @@ jobs:
           <!DOCTYPE html>
           <html>
           <head><title>RecipeHub maintenance</title></head>
-          <body><h1>RecipeHub is restarting</h1><p>Please try again shortly.</p></body>
+          <body><h1>RecipeHub is restarting</h1><!-- ${{ github.run_id }}-${{ github.run_attempt }} --><p>Please try again shortly.</p></body>
           </html>
           "@
           $payloadDir = "./api-offline-payload"
@@ -350,6 +346,7 @@ jobs:
           server: ${{ secrets.FTP_SERVER }}
           username: ${{ secrets.FTP_USERNAME }}
           password: ${{ secrets.FTP_PASSWORD }}
+          state-name: .ftp-maintenance-state.json
           local-dir: ./api-offline-payload/
           server-dir: /recipes.api/
           dangerous-clean-slate: false
@@ -383,7 +380,7 @@ jobs:
           <!DOCTYPE html>
           <html>
           <head><title>RecipeHub maintenance</title></head>
-          <body><h1>RecipeHub is restarting</h1><p>Please try again shortly.</p></body>
+          <body><h1>RecipeHub is restarting</h1><!-- ${{ github.run_id }}-${{ github.run_attempt }} --><p>Please try again shortly.</p></body>
           </html>
           "@
           Set-Content -Path "${{ env.PUBLISH_PATH }}/app_offline.htm" -Value $content -Encoding UTF8
@@ -402,6 +399,7 @@ jobs:
           server: ${{ secrets.FTP_SERVER }}
           username: ${{ secrets.FTP_USERNAME }}
           password: ${{ secrets.FTP_PASSWORD }}
+          state-name: .ftp-maintenance-state.json
           local-dir: ./api-offline-payload/
           server-dir: /recipes.api/
           dangerous-clean-slate: false
@@ -469,8 +467,8 @@ jobs:
           for ($i=1; $i -le $retries; $i++) {
             try {
               $response = Invoke-WebRequest -UseBasicParsing -TimeoutSec 15 -Uri $env:API_HEALTH_URL
-              if ($response.StatusCode -eq 200) {
-                Write-Host "API healthy (status $($response.StatusCode))"
+              if ($response.StatusCode -eq 200 -and ($response.Content | ConvertFrom-Json).revision -eq $env:GITHUB_SHA) {
+                Write-Host "API healthy at $env:GITHUB_SHA"
                 exit 0
               }
               throw "Unexpected status code $($response.StatusCode)"
@@ -506,36 +504,13 @@ jobs:
 
   deploy-web:
     runs-on: windows-latest
-    needs: [detect-changes, build-web]
-    if: needs.detect-changes.outputs.web == 'true' || github.event_name == 'workflow_dispatch'
+    needs: [detect-changes, build-web, deploy-api]
+    if: >-
+      ${{ !cancelled() && needs.build-web.result == 'success' &&
+      (needs.deploy-api.result == 'success' ||
+      (needs.detect-changes.outputs.api != 'true' && github.event_name != 'workflow_dispatch')) }}
 
     steps:
-      - name: Wait for API deployment if it was also changed
-        if: needs.detect-changes.outputs.api == 'true'
-        shell: pwsh
-        run: |
-          Write-Host "API and Web both changed - waiting for API deployment..."
-          $maxRetries = 120
-          $retryCount = 0
-
-          while ($retryCount -lt $maxRetries) {
-            try {
-              $resp = Invoke-WebRequest -Uri "${{ env.API_HEALTH_URL }}" -UseBasicParsing -TimeoutSec 5
-              if ($resp.StatusCode -eq 200) {
-                Write-Host "✅ API is ready for Web deployment"
-                exit 0
-              }
-            } catch {
-              # API not ready yet, continue waiting
-            }
-
-            $retryCount++
-            Start-Sleep -Seconds 2
-          }
-
-          Write-Warning "⚠️  API health check timed out - proceeding with Web deployment anyway"
-          exit 0
-
       - name: Download Web artifact
         uses: actions/download-artifact@v4
         with:

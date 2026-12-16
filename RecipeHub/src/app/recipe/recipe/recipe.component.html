@@ -56,15 +56,11 @@
     </div>
 </section>
 
-<div *ngIf="translationError && !translationLoading" class="recipe-translation-error" role="alert">
-    {{ 'recipe.translationUnavailable' | translate }}
+<div *ngIf="recipe && (translationFallbackVisible || recipe.translationPartial) && !translationLoading" class="recipe-translation-notice" role="status">
+    {{ (translationFallbackVisible ? 'recipe.translationFallbackNotice' : 'recipe.translationPartialNotice') | translate }}
 </div>
 
-<div *ngIf="translationFallbackVisible && !translationLoading" class="recipe-translation-notice" role="status">
-    {{ 'recipe.translationFallbackNotice' | translate }}
-</div>
-
-<div *ngIf="recipe && !translationLoading && !translationError" class="recipe-detail-shell">
+<div *ngIf="recipe && !translationLoading" class="recipe-detail-shell">
     <article *ngIf="edit == false" class="recipe-detail-page">
         <header class="recipe-detail-header">
             <div class="recipe-detail-heading-group">
@@ -91,6 +87,8 @@
                 </button>
             </div>
         </header>
+
+        <p *ngIf="recipe.description" class="recipe-detail-description">{{ recipe.description }}</p>
 
         <div class="recipe-detail-meta">
             <span class="recipe-detail-author">
@@ -152,8 +150,8 @@
         <section class="recipe-cost-estimate" data-guide-target="recipe-detail-cost" aria-live="polite">
             <div *ngIf="recipeCostEstimate as estimate; else recipeCostAction">
                 <span><i class="fas fa-tag" aria-hidden="true"></i>{{ 'recipe.costEstimateLabel' | translate }}</span>
-                <strong>{{ estimate.total | number:'1.2-2' }} {{ estimate.currency }}</strong>
-                <small>{{ 'recipe.costEstimatePerServing' | translate:{ amount: (getRecipeCostPerServing() | number:'1.2-2'), currency: estimate.currency } }}</small>
+                <strong>{{ estimate.total | number:'1.2-2':locale }} {{ estimate.currency }}</strong>
+                <small>{{ 'recipe.costEstimatePerServing' | translate:{ amount: (getRecipeCostPerServing() | number:'1.2-2':locale), currency: estimate.currency } }}</small>
                 <small>{{ 'recipe.costEstimateCoverage' | translate:{ covered: estimate.coveredCount, total: estimate.totalCount } }}</small>
             </div>
             <ng-template #recipeCostAction>
@@ -202,11 +200,12 @@
 
                 <div *ngIf="showIngredients && currentIngredients.length > 0" class="recipe-ingredient-list">
                     <section *ngFor="let group of ingredientGroups" class="recipe-ingredient-group">
-                        <h3 *ngIf="group.name" class="recipe-ingredient-group-title">{{group.name}}</h3>
+                        <h3 *ngIf="group.name" class="recipe-ingredient-group-title">{{getGroupLabel(group.name)}}</h3>
                         <button *ngFor="let ingredient of group.ingredients" type="button" class="recipe-ingredient-item" [class.is-in-pantry]="isPantryIngredient(ingredient.name)" [class.is-complete]="isIngredientComplete(ingredient)" [attr.aria-pressed]="isIngredientComplete(ingredient)"
                             (click)="toggleIngredientComplete(ingredient)">
-                            {{ingredient.name}} <span *ngIf="ingredient.amount || ingredient.amountType === 'To taste'">- <i><ng-container *ngIf="ingredient.amountType !== 'To taste'">{{getScaledIngredientAmount(ingredient.amount)}}
-                                    </ng-container>{{getMeasurementAbbreviation(ingredient.amountType)}}</i></span>
+                            {{ingredient.displayName || ingredient.name}} <span *ngIf="ingredient.amount || ingredient.amountType === 'To taste'">- <i><ng-container *ngIf="ingredient.amountType !== 'To taste'">{{getScaledIngredientAmount(ingredient.amount)}}
+                                    </ng-container>{{getMeasurementAbbreviation(ingredient.amountType, ingredient.amount)}}</i></span>
+                            <small *ngIf="ingredientNote(ingredient) as note" class="recipe-ingredient-note">{{note}}</small>
                         </button>
                     </section>
                 </div>
@@ -240,31 +239,31 @@
             <dl class="recipe-nutrition-grid">
                 <div *ngIf="recipe.calories != null">
                     <dt>{{ 'recipe.caloriesLabel' | translate }}</dt>
-                    <dd>{{ recipe.calories | number:'1.0-2' }} <span>kcal</span></dd>
+                    <dd>{{ recipe.calories | number:'1.0-2':locale }} <span>kcal</span></dd>
                 </div>
                 <div *ngIf="recipe.proteinGrams != null">
                     <dt>{{ 'recipe.proteinLabel' | translate }}</dt>
-                    <dd>{{ recipe.proteinGrams | number:'1.0-2' }} <span>g</span></dd>
+                    <dd>{{ recipe.proteinGrams | number:'1.0-2':locale }} <span>g</span></dd>
                 </div>
                 <div *ngIf="recipe.carbohydrateGrams != null">
                     <dt>{{ 'recipe.carbohydratesLabel' | translate }}</dt>
-                    <dd>{{ recipe.carbohydrateGrams | number:'1.0-2' }} <span>g</span></dd>
+                    <dd>{{ recipe.carbohydrateGrams | number:'1.0-2':locale }} <span>g</span></dd>
                 </div>
                 <div *ngIf="recipe.fatGrams != null">
                     <dt>{{ 'recipe.fatLabel' | translate }}</dt>
-                    <dd>{{ recipe.fatGrams | number:'1.0-2' }} <span>g</span></dd>
+                    <dd>{{ recipe.fatGrams | number:'1.0-2':locale }} <span>g</span></dd>
                 </div>
                 <div *ngIf="recipe.fiberGrams != null">
                     <dt>{{ 'recipe.fiberLabel' | translate }}</dt>
-                    <dd>{{ recipe.fiberGrams | number:'1.0-2' }} <span>g</span></dd>
+                    <dd>{{ recipe.fiberGrams | number:'1.0-2':locale }} <span>g</span></dd>
                 </div>
                 <div *ngIf="recipe.sugarGrams != null">
                     <dt>{{ 'recipe.sugarLabel' | translate }}</dt>
-                    <dd>{{ recipe.sugarGrams | number:'1.0-2' }} <span>g</span></dd>
+                    <dd>{{ recipe.sugarGrams | number:'1.0-2':locale }} <span>g</span></dd>
                 </div>
                 <div *ngIf="recipe.sodiumMilligrams != null">
                     <dt>{{ 'recipe.sodiumLabel' | translate }}</dt>
-                    <dd>{{ recipe.sodiumMilligrams | number:'1.0-2' }} <span>mg</span></dd>
+                    <dd>{{ recipe.sodiumMilligrams | number:'1.0-2':locale }} <span>mg</span></dd>
                 </div>
             </dl>
         </section>
@@ -273,7 +272,7 @@
             [attr.aria-label]="'recipe.communityRatingLabel' | translate">
             <div *ngIf="engagement.madeCount > 0 || engagement.ratingCount > 0" class="recipe-engagement-summary">
                 <i class="fas fa-star" aria-hidden="true"></i>
-                <strong *ngIf="engagement.averageRating != null">{{ engagement.averageRating | number:'1.1-1' }}</strong>
+                <strong *ngIf="engagement.averageRating != null">{{ engagement.averageRating | number:'1.1-1':locale }}</strong>
                 <span *ngIf="engagement.ratingCount > 0">{{ 'recipe.ratingCount' | translate:{ count: engagement.ratingCount } }}</span>
                 <span *ngIf="engagement.madeCount > 0">{{ 'recipe.madeThisCount' | translate:{ count: engagement.madeCount } }}</span>
             </div>

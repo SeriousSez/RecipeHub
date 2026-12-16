@@ -68,7 +68,7 @@
             <main class="recipe-detail-main-panel">
                 <div class="recipe-detail-section-header">
                     <h2>{{ 'recipe.instructionsHeading' | translate }}</h2>
-                    <span>{{ 'recipe.servesShortLabel' | translate }} {{ draft.portions }}</span>
+                    <span>{{ formatPortions(draft.portions) }}</span>
                 </div>
                 <p *ngIf="draft.description">{{ draft.description }}</p>
                 <div class="recipe-detail-instructions" [innerHTML]="draft.instructions"></div>
@@ -83,8 +83,7 @@
                     <section *ngFor="let group of ingredientGroups" class="recipe-ingredient-group">
                         <h3 *ngIf="group.name" class="recipe-ingredient-group-title">{{ group.name }}</h3>
                         <span *ngFor="let ingredient of group.ingredients" class="recipe-ingredient-item">
-                            {{ ingredient.name }} <span *ngIf="ingredient.amount || ingredient.amountType === 'To taste'">- <i><ng-container *ngIf="ingredient.amountType !== 'To taste'">{{ getScaledIngredientAmount(ingredient.amount) }} </ng-container>{{ ('pantry.units.' + ingredient.amountType) |
-                                    translate }}</i></span>
+                            {{ ingredient.name }} <span *ngIf="ingredient.amount || ingredient.amountType === 'To taste'">- <i><ng-container *ngIf="ingredient.amountType !== 'To taste'">{{ getScaledIngredientAmount(ingredient.amount) }} </ng-container>{{ formatUnit(ingredient.amountType, ingredient.amount) }}</i></span>
                         </span>
                     </section>
                 </div>
@@ -104,31 +103,31 @@
             <dl class="recipe-nutrition-grid">
                 <div *ngIf="draft.calories != null">
                     <dt>{{ 'recipe.caloriesLabel' | translate }}</dt>
-                    <dd>{{ draft.calories | number:'1.0-2' }} <span>kcal</span></dd>
+                    <dd>{{ draft.calories | number:'1.0-2':locale }} <span>kcal</span></dd>
                 </div>
                 <div *ngIf="draft.proteinGrams != null">
                     <dt>{{ 'recipe.proteinLabel' | translate }}</dt>
-                    <dd>{{ draft.proteinGrams | number:'1.0-2' }} <span>g</span></dd>
+                    <dd>{{ draft.proteinGrams | number:'1.0-2':locale }} <span>g</span></dd>
                 </div>
                 <div *ngIf="draft.carbohydrateGrams != null">
                     <dt>{{ 'recipe.carbohydratesLabel' | translate }}</dt>
-                    <dd>{{ draft.carbohydrateGrams | number:'1.0-2' }} <span>g</span></dd>
+                    <dd>{{ draft.carbohydrateGrams | number:'1.0-2':locale }} <span>g</span></dd>
                 </div>
                 <div *ngIf="draft.fatGrams != null">
                     <dt>{{ 'recipe.fatLabel' | translate }}</dt>
-                    <dd>{{ draft.fatGrams | number:'1.0-2' }} <span>g</span></dd>
+                    <dd>{{ draft.fatGrams | number:'1.0-2':locale }} <span>g</span></dd>
                 </div>
                 <div *ngIf="draft.fiberGrams != null">
                     <dt>{{ 'recipe.fiberLabel' | translate }}</dt>
-                    <dd>{{ draft.fiberGrams | number:'1.0-2' }} <span>g</span></dd>
+                    <dd>{{ draft.fiberGrams | number:'1.0-2':locale }} <span>g</span></dd>
                 </div>
                 <div *ngIf="draft.sugarGrams != null">
                     <dt>{{ 'recipe.sugarLabel' | translate }}</dt>
-                    <dd>{{ draft.sugarGrams | number:'1.0-2' }} <span>g</span></dd>
+                    <dd>{{ draft.sugarGrams | number:'1.0-2':locale }} <span>g</span></dd>
                 </div>
                 <div *ngIf="draft.sodiumMilligrams != null">
                     <dt>{{ 'recipe.sodiumLabel' | translate }}</dt>
-                    <dd>{{ draft.sodiumMilligrams | number:'1.0-2' }} <span>mg</span></dd>
+                    <dd>{{ draft.sodiumMilligrams | number:'1.0-2':locale }} <span>mg</span></dd>
                 </div>
             </dl>
         </section>

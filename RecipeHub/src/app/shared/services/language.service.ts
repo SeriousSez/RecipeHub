@@ -1,6 +1,13 @@
 import { Injectable } from '@angular/core';
 import { TranslateService } from '@ngx-translate/core';
 
+import { registerLocaleData } from '@angular/common';
+import da from '@angular/common/locales/da';
+import et from '@angular/common/locales/et';
+import tr from '@angular/common/locales/tr';
+
+[da, et, tr].forEach(locale => registerLocaleData(locale));
+
 export interface UiLanguage {
     code: string;
     label: string;
@@ -24,12 +31,12 @@ export class LanguageService {
     }
 
     init(): void {
-        this.translateService.use(this.getCurrentLanguage());
+        this.useLanguage(this.getCurrentLanguage());
     }
 
     getCurrentLanguage(): string {
         const storedLanguage = localStorage.getItem(STORAGE_KEY);
-        if (storedLanguage) return storedLanguage;
+        if (storedLanguage && this.languages.some(language => language.code === storedLanguage)) return storedLanguage;
 
         const browserLanguage = (this.translateService.getBrowserLang() ?? '').toLowerCase();
         return this.languages.some(language => language.code === browserLanguage) ? browserLanguage : 'en';
@@ -40,7 +47,7 @@ export class LanguageService {
     }
 
     toRecipeLanguage(language?: string): string {
-        const normalized = (language ?? '').trim().toLowerCase();
+        const normalized = (language ?? '').trim().toLowerCase().split(/[-_]/)[0];
         return {
             da: 'Danish',
             danish: 'Danish',
@@ -55,6 +62,11 @@ export class LanguageService {
 
     setLanguage(code: string): void {
         localStorage.setItem(STORAGE_KEY, code);
+        this.useLanguage(code);
+    }
+
+    private useLanguage(code: string): void {
+        document.documentElement.lang = code;
         this.translateService.use(code);
     }
 }

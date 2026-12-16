@@ -1,4 +1,4 @@
-import { DatePipe } from '@angular/common';
+import { recipeDate, recipePortions, recipeUnit } from '../models/recipe-format';
 import { Component, ElementRef, OnDestroy, OnInit, ViewChild } from '@angular/core';
 import { AbstractControl, UntypedFormBuilder, UntypedFormGroup, Validators } from '@angular/forms';
 import { Router } from '@angular/router';
@@ -26,6 +26,7 @@ import { Subscription } from 'rxjs';
   standalone: false
 })
 export class CreateComponent implements OnInit, OnDestroy {
+  public get locale(): string { return this.translateService.currentLang || 'en'; }
   imageAspectRatio = 4 / 3;
   imageCropperWidth = 'min(100%, 853px, 93.33vh)';
   public measurements: string[] = ['Gram', 'Milliliter', 'Piece', 'Teaspoon', 'Tablespoon', 'Cup', 'Kilogram', 'Liter', 'Pinch or dash', 'Clove', 'To taste', 'Ounce', 'Pound']
@@ -136,7 +137,7 @@ export class CreateComponent implements OnInit, OnDestroy {
     toolbarPosition: 'top'
   };
 
-  constructor(public utilityService: UtilityService, private recipeService: RecipeService, private ingredientService: IngredientService, public userService: UserService, private router: Router, private formBuilder: UntypedFormBuilder, private translateService: TranslateService, private datepipe: DatePipe, private recipeDraftService: RecipeDraftService) { }
+  constructor(public utilityService: UtilityService, private recipeService: RecipeService, private ingredientService: IngredientService, public userService: UserService, private router: Router, private formBuilder: UntypedFormBuilder, private translateService: TranslateService, private recipeDraftService: RecipeDraftService) { }
 
   public get badExampleTitle(): string {
     return this.translateService.instant('recipe.badExampleTitle');
@@ -409,7 +410,7 @@ export class CreateComponent implements OnInit, OnDestroy {
 
   public formatPreviewPortions(): string {
     const portions = String(this.recipeForm.get('portions')?.value ?? '').trim() || '1';
-    return this.translateService.instant('recipe.servesLabel', { portions });
+    return recipePortions(portions, this.translateService);
   }
 
   public formatPreviewIngredientAmount(amount: number | null | undefined): string {
@@ -418,33 +419,15 @@ export class CreateComponent implements OnInit, OnDestroy {
     const numericAmount = Number(amount);
     const wholeAmount = Math.floor(numericAmount);
     if (Math.abs(numericAmount - wholeAmount - .5) < .001) return wholeAmount > 0 ? `${wholeAmount} 1/2` : '1/2';
-    return new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(numericAmount);
+    return new Intl.NumberFormat(this.translateService.currentLang || 'en', { maximumFractionDigits: 2 }).format(numericAmount);
   }
 
-  public getPreviewMeasurementAbbreviation(measurement: string): string {
-    const abbreviations: Record<string, string> = {
-      'To taste': 'to taste',
-      'Pinch or dash': 'Pinch or dash',
-      Piece: 'pcs',
-      Milliliter: 'ml',
-      Liter: 'l',
-      Teaspoon: 'tsp',
-      Tablespoon: 'tbs',
-      Cup: 'cup',
-      Gram: 'gram',
-      Kilogram: 'kg',
-      Ounce: 'oz',
-      Pound: 'lb',
-      Clove: 'Cloves'
-    };
-    return abbreviations[measurement] ?? measurement;
+  public getPreviewMeasurementAbbreviation(measurement: string, amount: number): string {
+    return recipeUnit(measurement, this.translateService, amount);
   }
 
-  public getPreviewDate(): string | null {
-    const day = this.datepipe.transform(new Date(), 'dd');
-    const dayNumber = Number(day);
-    const suffix = dayNumber > 0 ? ['th', 'st', 'nd', 'rd'][(dayNumber > 3 && dayNumber < 21) || dayNumber % 10 > 3 ? 0 : dayNumber % 10] : '';
-    return `${dayNumber}${suffix}${this.datepipe.transform(new Date(), ' MMMM, yyyy')}`;
+  public getPreviewDate(): string {
+    return recipeDate(new Date(), this.translateService.currentLang);
   }
 
   private getPreviewBadge(value: string, type: 'category' | 'tag'): { value: string; cssClass: string; label: string; displayValue: string } {

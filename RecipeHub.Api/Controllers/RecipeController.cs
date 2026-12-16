@@ -11,8 +11,6 @@ using Microsoft.EntityFrameworkCore;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
-using System.Diagnostics;
-using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Hosting;
@@ -39,9 +37,10 @@ namespace RecipeHub.Api.Controllers
         private readonly RecipeHubContext _context;
         private readonly IRecipeNutritionEstimator _nutritionEstimator;
         private readonly IRecipeTranslationService _recipeTranslationService;
+        private readonly IRecipeTranslationQueue _translationQueue;
         private readonly IRecipeGenerationService _recipeGenerationService;
 
-        public RecipeController(ILogger<RecipeController> logger, IRecipeService recipeService, IMemoryCache memoryCache, IServiceScopeFactory scopeFactory, IHostEnvironment hostEnvironment, RecipeHubContext context, IRecipeNutritionEstimator nutritionEstimator, IRecipeTranslationService recipeTranslationService, IRecipeGenerationService recipeGenerationService)
+        public RecipeController(ILogger<RecipeController> logger, IRecipeService recipeService, IMemoryCache memoryCache, IServiceScopeFactory scopeFactory, IHostEnvironment hostEnvironment, RecipeHubContext context, IRecipeNutritionEstimator nutritionEstimator, IRecipeTranslationService recipeTranslationService, IRecipeGenerationService recipeGenerationService, IRecipeTranslationQueue translationQueue)
         {
             _logger = logger;
             _recipeService = recipeService;
@@ -52,6 +51,7 @@ namespace RecipeHub.Api.Controllers
             _nutritionEstimator = nutritionEstimator;
             _recipeTranslationService = recipeTranslationService;
             _recipeGenerationService = recipeGenerationService;
+            _translationQueue = translationQueue;
         }
 
         [HttpPost("estimate-nutrition")]
@@ -175,7 +175,7 @@ namespace RecipeHub.Api.Controllers
                 return BadRequest("Failed to add new ingredients to recipe!");
 
             TriggerIngredientImageGeneration(ingredients?.Select(i => i?.Name));
-
+            TriggerTranslationRefresh(recipe.Id);
             BumpRecipeCacheVersion();
 
             return new OkObjectResult(recipe);
@@ -356,73 +356,18 @@ namespace RecipeHub.Api.Controllers
         [EnableRateLimiting("RecipeTranslations")]
         public async Task<IActionResult> GetTranslation(Guid id, string language)
         {
-            var normalizedLanguage = NormalizeRecipeLanguage(language);
-            var requestTimer = Stopwatch.StartNew();
             var recipe = await GetCachedRecipeByIdAsync(id.ToString());
-            var sourceLoadMilliseconds = requestTimer.ElapsedMilliseconds;
             if (recipe == null) return NotFound();
 
-            if (string.IsNullOrWhiteSpace(normalizedLanguage) ||
-                normalizedLanguage.Equals(recipe.Language, StringComparison.OrdinalIgnoreCase))
-            {
-                return Ok(recipe);
-            }
-
-            var translationCacheKey = $"recipes:translation:{id}:{normalizedLanguage.ToLowerInvariant()}:v{recipe.LastUpdated?.Ticks.ToString() ?? "initial"}";
-            if (_memoryCache.TryGetValue(translationCacheKey, out RecipeResponse cachedTranslation))
-                return Ok(cachedTranslation);
-
-            RecipeResponse storedTranslation;
             try
             {
-                storedTranslation = await _recipeTranslationService.GetStoredTranslationAsync(recipe, normalizedLanguage);
+                return Ok(await _recipeTranslationService.TranslateAsync(recipe, RecipeLanguages.Normalize(language)));
             }
             catch (Exception exception)
             {
-                _logger.LogWarning(exception, "Recipe translation lookup failed for recipe {RecipeId} and language {Language}", id, normalizedLanguage);
+                _logger.LogWarning(exception, "Serving source after translation lookup failed for {RecipeId}", id);
                 return Ok(recipe);
             }
-
-            var translationLookupMilliseconds = requestTimer.ElapsedMilliseconds - sourceLoadMilliseconds;
-            if (storedTranslation != null)
-            {
-                _memoryCache.Set(translationCacheKey, storedTranslation, new MemoryCacheEntryOptions
-                {
-                    AbsoluteExpirationRelativeToNow = CacheTtl
-                });
-                _logger.LogInformation("Recipe translation served from database. RecipeId: {RecipeId}; Language: {Language}; SourceLoadMs: {SourceLoadMs}; TranslationLookupMs: {TranslationLookupMs}; TotalMs: {TotalMs}", id, normalizedLanguage, sourceLoadMilliseconds, translationLookupMilliseconds, requestTimer.ElapsedMilliseconds);
-                return Ok(storedTranslation);
-            }
-
-            _logger.LogInformation("Recipe translation missing or stale. RecipeId: {RecipeId}; Language: {Language}; SourceLoadMs: {SourceLoadMs}; TranslationLookupMs: {TranslationLookupMs}", id, normalizedLanguage, sourceLoadMilliseconds, translationLookupMilliseconds);
-            RecipeResponse translatedRecipe;
-            try
-            {
-                translatedRecipe = await _recipeTranslationService.TranslateAsync(recipe, normalizedLanguage);
-            }
-            catch (Exception exception)
-            {
-                _logger.LogWarning(exception, "Recipe translation generation failed for recipe {RecipeId} and language {Language}", id, normalizedLanguage);
-                return Ok(recipe);
-            }
-
-            var generationMilliseconds = requestTimer.ElapsedMilliseconds - sourceLoadMilliseconds - translationLookupMilliseconds;
-            if (translatedRecipe == null || !string.Equals(translatedRecipe.Language, normalizedLanguage, StringComparison.OrdinalIgnoreCase))
-            {
-                _logger.LogInformation("Recipe translation unavailable for recipe {RecipeId}; falling back to source recipe in {SourceLanguage}. Requested language: {RequestedLanguage}", id, recipe.Language ?? "English", normalizedLanguage);
-                _memoryCache.Set(translationCacheKey, recipe, new MemoryCacheEntryOptions
-                {
-                    AbsoluteExpirationRelativeToNow = CacheTtl
-                });
-                return Ok(recipe);
-            }
-
-            _memoryCache.Set(translationCacheKey, translatedRecipe, new MemoryCacheEntryOptions
-            {
-                AbsoluteExpirationRelativeToNow = CacheTtl
-            });
-            _logger.LogInformation("Recipe translation generated. RecipeId: {RecipeId}; Language: {Language}; SourceLoadMs: {SourceLoadMs}; TranslationLookupMs: {TranslationLookupMs}; GenerationMs: {GenerationMs}; TotalMs: {TotalMs}", id, normalizedLanguage, sourceLoadMilliseconds, translationLookupMilliseconds, generationMilliseconds, requestTimer.ElapsedMilliseconds);
-            return Ok(translatedRecipe);
         }
 
         private async Task<RecipeResponse> GetCachedRecipeByIdAsync(string id)
@@ -555,22 +500,7 @@ namespace RecipeHub.Api.Controllers
                 });
             }
 
-            var recipes = cachedRecipes.Data.ToList();
-
-            if (!string.IsNullOrWhiteSpace(language) && !language.Equals("English", StringComparison.OrdinalIgnoreCase))
-            {
-                var storedTranslations = await _recipeTranslationService.GetAvailableStoredTranslationsAsync(recipes, language);
-                if (storedTranslations.Count > 0)
-                {
-                    recipes = recipes.Select(item => storedTranslations.TryGetValue(item.Id, out var translated) ? translated : item).ToList();
-                }
-
-                if (recipes.Any(item => !language.Equals(item.Language, StringComparison.OrdinalIgnoreCase)))
-                {
-                    TriggerTranslationRefresh(recipes.Select(item => item.Id), language);
-                }
-            }
-
+            var recipes = await LocalizeRecipesAsync(cachedRecipes.Data, RecipeLanguages.Normalize(language));
             return new OkObjectResult(recipes);
         }
 
@@ -591,6 +521,7 @@ namespace RecipeHub.Api.Controllers
         {
             try
             {
+                language = RecipeLanguages.Normalize(language);
                 page = page < 1 ? 1 : page;
                 pageSize = pageSize < 1 ? 9 : pageSize;
 
@@ -663,16 +594,11 @@ namespace RecipeHub.Api.Controllers
                 }
 
                 var sortComparer = GetCultureStringComparer(language);
-                var isEnglish = string.IsNullOrWhiteSpace(language) || language.Equals("English", StringComparison.OrdinalIgnoreCase);
-                var sortTitleTranslations = !isEnglish && string.Equals(sortBy, "title", StringComparison.OrdinalIgnoreCase)
+                var sortTitleTranslations = string.Equals(sortBy, "title", StringComparison.OrdinalIgnoreCase)
                     ? await _recipeTranslationService.GetAvailableStoredTranslationsAsync(allRecipes.ToList(), language)
-                    : new Dictionary<Guid, RecipeResponse>();
-                if (sortTitleTranslations.Count < allRecipes.Count && !isEnglish && string.Equals(sortBy, "title", StringComparison.OrdinalIgnoreCase))
-                {
-                    TriggerTranslationRefresh(allRecipes.Where(r => !sortTitleTranslations.ContainsKey(r.Id)).Select(r => r.Id), language);
-                }
+                    : null;
 
-                string GetSortTitle(RecipeResponse recipe) => sortTitleTranslations.TryGetValue(recipe.Id, out var translated) ? translated.Title : recipe.Title;
+                string GetSortTitle(RecipeResponse recipe) => sortTitleTranslations != null && sortTitleTranslations.TryGetValue(recipe.Id, out var translated) ? translated.Title : recipe.Title;
 
                 filtered = sortBy?.ToLowerInvariant() switch
                 {
@@ -698,24 +624,10 @@ namespace RecipeHub.Api.Controllers
                 };
 
                 var filteredList = filtered.ToList();
-                var pageItems = filteredList
-                    .Skip((page - 1) * pageSize)
-                    .Take(pageSize)
-                    .Select(recipe => CreatePagedRecipeResponse(recipe, GetEngagement(recipe.Id, engagementByRecipe)))
-                    .ToList();
-                var storedPageTranslations = string.IsNullOrWhiteSpace(language) || language.Equals("English", StringComparison.OrdinalIgnoreCase)
-                    ? new Dictionary<Guid, RecipeResponse>()
-                    : await _recipeTranslationService.GetAvailableStoredTranslationsAsync(pageItems, language);
-                if (storedPageTranslations.Count > 0)
-                {
-                    pageItems = pageItems.Select(item => storedPageTranslations.TryGetValue(item.Id, out var translated) ? translated : item).ToList();
-                }
-
-                if (!string.IsNullOrWhiteSpace(language) && !language.Equals("English", StringComparison.OrdinalIgnoreCase) &&
-                    pageItems.Any(item => !language.Equals(item.Language, StringComparison.OrdinalIgnoreCase)))
-                {
-                    TriggerTranslationRefresh(pageItems.Select(item => item.Id), language);
-                }
+                var pageSources = filteredList.Skip((page - 1) * pageSize).Take(pageSize).ToList();
+                var localized = await LocalizeRecipesAsync(pageSources, language, sortTitleTranslations);
+                var pageItems = localized.Select(recipe =>
+                    CreatePagedRecipeResponse(recipe, GetEngagement(recipe.Id, engagementByRecipe))).ToList();
 
                 var response = new RecipePagedResponse
                 {
@@ -727,10 +639,8 @@ namespace RecipeHub.Api.Controllers
                     AvailableTags = availableTags
                 };
 
-                _memoryCache.Set(pagedCacheKey, response, new MemoryCacheEntryOptions
-                {
-                    AbsoluteExpirationRelativeToNow = CacheTtl
-                });
+                if (localized.All(r => RecipeLanguages.Normalize(r.Language) == language))
+                    _memoryCache.Set(pagedCacheKey, response, CacheTtl);
 
                 return new OkObjectResult(response);
             }
@@ -777,11 +687,10 @@ namespace RecipeHub.Api.Controllers
                 .ThenByDescending(recipe => GetEngagement(recipe.Id, engagementByRecipe).AverageRating)
                 .ThenByDescending(recipe => GetEngagement(recipe.Id, engagementByRecipe).RatingCount)
                 .ThenByDescending(recipe => GetEngagement(recipe.Id, engagementByRecipe).MadeCount)
-                .Take(limit)
-                .Select(recipe => CreatePagedRecipeResponse(recipe, GetEngagement(recipe.Id, engagementByRecipe)))
-                .ToList();
+                .Take(limit).ToList();
 
-            return Ok(recommendations);
+            var localized = await LocalizeRecipesAsync(recommendations, RecipeLanguages.Normalize(language));
+            return Ok(localized.Select(recipe => CreatePagedRecipeResponse(recipe, GetEngagement(recipe.Id, engagementByRecipe))).ToList());
         }
 
         [HttpPost("engagement")]
@@ -853,32 +762,17 @@ namespace RecipeHub.Api.Controllers
                 (recipe.RestingMinutes ?? 0);
         }
 
-        private static StringComparer GetCultureStringComparer(string language)
+        private static StringComparer GetCultureStringComparer(string language) =>
+            StringComparer.Create(RecipeLanguages.Culture(language), ignoreCase: true);
+
+        private async Task<List<RecipeResponse>> LocalizeRecipesAsync(List<RecipeResponse> recipes, string language,
+            Dictionary<Guid, RecipeResponse> stored = null)
         {
-            var normalizedLanguage = NormalizeRecipeLanguage(language);
-            var cultureName = normalizedLanguage.ToLowerInvariant() switch
-            {
-                "danish" => "da-DK",
-                "estonian" => "et-EE",
-                "turkish" => "tr-TR",
-                _ => "en-US"
-            };
-
-            return StringComparer.Create(CultureInfo.GetCultureInfo(cultureName), ignoreCase: true);
-        }
-
-        private static string NormalizeRecipeLanguage(string language)
-        {
-            if (string.IsNullOrWhiteSpace(language)) return "English";
-
-            return language.Trim() switch
-            {
-                "da" or "Danish" => "Danish",
-                "en" or "English" => "English",
-                "et" or "Estonian" => "Estonian",
-                "tr" or "Turkish" => "Turkish",
-                _ => "English"
-            };
+            stored ??= await _recipeTranslationService.GetAvailableStoredTranslationsAsync(recipes, language);
+            var missing = recipes.Where(r => RecipeLanguages.Normalize(r.Language) != language && !stored.ContainsKey(r.Id))
+                .Select(r => r.Id).ToList();
+            if (missing.Count > 0) _translationQueue.Enqueue(missing, language);
+            return recipes.Select(r => stored.GetValueOrDefault(r.Id, r)).ToList();
         }
 
         private static List<string> SplitFilterValues(string value)
@@ -908,6 +802,15 @@ namespace RecipeHub.Api.Controllers
                 Title = recipe.Title,
                 Creator = recipe.Creator,
                 Description = recipe.Description,
+                Language = recipe.Language,
+                TaxonomyLabels = recipe.TaxonomyLabels,
+                PreparationMinutes = recipe.PreparationMinutes,
+                CookingMinutes = recipe.CookingMinutes,
+                ProofingMinutes = recipe.ProofingMinutes,
+                ChillingMinutes = recipe.ChillingMinutes,
+                CoolingMinutes = recipe.CoolingMinutes,
+                RestingMinutes = recipe.RestingMinutes,
+                CanBeFrozen = recipe.CanBeFrozen,
                 Calories = recipe.Calories,
                 ProteinGrams = recipe.ProteinGrams,
                 CarbohydrateGrams = recipe.CarbohydrateGrams,
@@ -1097,11 +1000,7 @@ namespace RecipeHub.Api.Controllers
 
         private void TriggerTranslationRefresh(Guid recipeId)
         {
-            TriggerTranslationRefresh(new[] { recipeId });
-        }
-
-        private void TriggerTranslationRefresh(IEnumerable<Guid> recipeIds, string language = null)
-        {
+            _translationQueue.Enqueue(new[] { recipeId });
         }
 
         private sealed class RecipeCacheEntry
