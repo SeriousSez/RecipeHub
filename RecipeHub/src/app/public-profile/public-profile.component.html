@@ -15,7 +15,7 @@
         <div class="public-profile-recipe-grid">
             @for (recipe of profile.featuredRecipes; track recipe.id) {
             <a class="public-profile-recipe" [routerLink]="recipeUrl(recipe)">
-                @if (recipe.image) { <img [src]="recipe.image.url" [alt]="recipe.title" loading="lazy"> }
+                <app-recipe-image [src]="recipe.image?.url" [alt]="recipe.title"></app-recipe-image>
                 <div>
                     <h3>{{ recipe.title }}</h3>
                     <p>{{ recipe.description }}</p>

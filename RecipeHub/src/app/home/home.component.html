@@ -74,7 +74,7 @@
         } @else {
         @for (recipe of recommendedRecipes; track recipe.id) {
         <a class="home-recommendation-card" [routerLink]="['/recipe', utilityService.toRecipeKey(recipe.id, recipe.title)]">
-          <img [src]="recipe.image?.url || 'assets/images/food.png'" [alt]="recipe.title">
+          <app-recipe-image [src]="recipe.image?.url" [alt]="recipe.title"></app-recipe-image>
           <span class="home-recommendation-body">
             <strong>{{ recipe.title }}</strong>
             @if ((recipe.ratingCount ?? 0) > 0 && recipe.averageRating != null) {

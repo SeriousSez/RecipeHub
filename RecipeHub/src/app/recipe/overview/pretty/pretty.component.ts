@@ -44,10 +44,6 @@ export class PrettyComponent implements OnInit {
 
   ngOnInit(): void {
     this.shownRecipes = this.recipes;
-    console.log('Recipes in pretty component:', this.recipes);
-    this.recipes.forEach((recipe, index) => {
-      console.log(`Recipe ${index} - Title: ${recipe.title}, Image:`, recipe.image);
-    });
     this.getGroceryLists();
   }
 

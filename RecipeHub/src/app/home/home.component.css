@@ -218,12 +218,11 @@
     text-decoration: none;
 }
 
-.home-recommendation-card img {
+.home-recommendation-card app-recipe-image {
     width: 92px;
     min-width: 92px;
+    height: auto;
     aspect-ratio: 1;
-    object-fit: cover;
-    background: #e2e8f0;
 }
 
 .home-recommendation-body {

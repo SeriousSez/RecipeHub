@@ -26,9 +26,7 @@
 
     <div class="recipe-selection-grid" *ngIf="filteredRecipes.length > 0; else noRecipes">
         <button type="button" class="recipe-selection-card" *ngFor="let recipe of filteredRecipes; trackBy: trackRecipe" [class.is-selected]="recipe.id === selectedRecipeId" [class.is-loading]="loading && recipe.id === selectedRecipeId" [disabled]="loading" (click)="chooseRecipe(recipe)">
-            <span class="recipe-selection-image">
-                <img [src]="recipe.image?.url || '../assets/images/food.png'" [alt]="recipe.title">
-            </span>
+            <app-recipe-image class="recipe-selection-image" [src]="recipe.image?.url" [alt]="recipe.title"></app-recipe-image>
             <span class="recipe-selection-body">
                 <span class="recipe-selection-meta">
                     <span *ngIf="recipe.creator"><i class="fas fa-user" aria-hidden="true"></i>{{ recipe.creator }}</span>

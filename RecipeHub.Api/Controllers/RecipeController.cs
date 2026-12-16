@@ -433,8 +433,7 @@ namespace RecipeHub.Api.Controllers
         [HttpGet("getall")]
         public async Task<IActionResult> GetAll()
         {
-            var cacheVersion = GetRecipeCacheVersion();
-            var cacheKey = $"recipes:getall:v{cacheVersion}";
+            var cacheKey = AllRecipesCacheKey();
             if (_memoryCache.TryGetValue(cacheKey, out RecipeCacheEntry cachedRecipes))
             {
                 if (DateTimeOffset.UtcNow - cachedRecipes.RefreshedAt > RefreshAfter)
@@ -729,22 +728,30 @@ namespace RecipeHub.Api.Controllers
         }
 
         [HttpGet("image/{recipeId:guid}")]
-        [ResponseCache(Duration = 86400, Location = ResponseCacheLocation.Any)]
         public async Task<IActionResult> GetRecipeImage(Guid recipeId)
         {
-            var recipe = (await GetAllRecipesCachedAsync()).FirstOrDefault(item => item.Id == recipeId);
-            var imageUrl = recipe?.Image?.Url;
+            // A cached page can outlive the full recipe list. Never rebuild (or refresh)
+            // that list for each concurrent image request when the list is cold.
+            var imageUrl = _memoryCache.TryGetValue(AllRecipesCacheKey(), out RecipeCacheEntry cached)
+                ? cached.Data.FirstOrDefault(item => item.Id == recipeId)?.Image?.Url
+                : await _context.Recipes.AsNoTracking()
+                    .Where(recipe => recipe.Id == recipeId)
+                    .Select(recipe => recipe.Image.Url)
+                    .SingleOrDefaultAsync(HttpContext.RequestAborted);
 
-            if (string.IsNullOrWhiteSpace(imageUrl))
+            IActionResult result;
+            if (!string.IsNullOrWhiteSpace(imageUrl) && !IsDataUri(imageUrl))
+                result = Redirect(imageUrl);
+            else if (TryDecodeDataUri(imageUrl, out var contentType, out var imageBytes))
+                result = File(imageBytes, contentType);
+            else
+            {
+                Response.Headers.CacheControl = "no-store";
                 return NotFound();
+            }
 
-            if (!IsDataUri(imageUrl))
-                return Redirect(imageUrl);
-
-            if (!TryDecodeDataUri(imageUrl, out var contentType, out var imageBytes))
-                return NotFound();
-
-            return File(imageBytes, contentType);
+            Response.Headers.CacheControl = "public,max-age=86400";
+            return result;
         }
 
         private static bool Contains(string value, string term)
@@ -915,11 +922,13 @@ namespace RecipeHub.Api.Controllers
                 return false;
 
             contentType = metadata.Substring(0, metadata.Length - ";base64".Length);
+            if (!contentType.StartsWith("image/", StringComparison.OrdinalIgnoreCase))
+                return false;
 
             try
             {
                 bytes = Convert.FromBase64String(value.Substring(separatorIndex + 1));
-                return !string.IsNullOrWhiteSpace(contentType);
+                return bytes.Length > 0;
             }
             catch (FormatException)
             {
@@ -929,10 +938,11 @@ namespace RecipeHub.Api.Controllers
             }
         }
 
+        private string AllRecipesCacheKey() => $"recipes:getall:v{GetRecipeCacheVersion()}";
+
         private async Task<List<RecipeResponse>> GetAllRecipesCachedAsync()
         {
-            var cacheVersion = GetRecipeCacheVersion();
-            var cacheKey = $"recipes:getall:v{cacheVersion}";
+            var cacheKey = AllRecipesCacheKey();
             if (_memoryCache.TryGetValue(cacheKey, out RecipeCacheEntry cachedRecipes))
             {
                 if (DateTimeOffset.UtcNow - cachedRecipes.RefreshedAt > RefreshAfter)

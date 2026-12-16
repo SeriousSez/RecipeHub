@@ -1,0 +1,9 @@
+@if (state() === 'loading' || state() === 'loaded') {
+  <img loading="lazy" decoding="async" [src]="src" [alt]="alt"
+       [class.loaded]="state() === 'loaded'" (load)="state.set('loaded')" (error)="onError()">
+} @else if (state() === 'missing') {
+  <svg aria-hidden="true" width="32" height="32" viewBox="0 0 24 24" fill="none"
+       stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M3 16a9 9 0 0 1 18 0H3Z M2 19h20 M12 7V4 M10.5 4h3"/>
+  </svg>
+}

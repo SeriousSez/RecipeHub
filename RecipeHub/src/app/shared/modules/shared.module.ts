@@ -21,6 +21,7 @@ import { TaxonomySelectComponent } from '../../recipe/taxonomy-select/taxonomy-s
 import { FoodPlanModalComponent } from '../../food-plan/food-plan-modal/food-plan-modal.component';
 import { DatePickerComponent } from '../date-picker/date-picker.component';
 import { RecipeSelectionModalComponent } from '../recipe-selection-modal/recipe-selection-modal.component';
+import { RecipeImageComponent } from '../recipe-image/recipe-image.component';
 
 
 @NgModule({
@@ -35,7 +36,8 @@ import { RecipeSelectionModalComponent } from '../recipe-selection-modal/recipe-
     TaxonomySelectComponent,
     FoodPlanModalComponent,
     DatePickerComponent,
-    RecipeSelectionModalComponent
+    RecipeSelectionModalComponent,
+    RecipeImageComponent
   ],
   imports: [
     CommonModule,
@@ -57,6 +59,7 @@ import { RecipeSelectionModalComponent } from '../recipe-selection-modal/recipe-
     FoodPlanModalComponent,
     DatePickerComponent,
     RecipeSelectionModalComponent,
+    RecipeImageComponent,
     ImageCropperComponent,
     TranslateModule
   ],

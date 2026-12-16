@@ -87,11 +87,8 @@
     box-shadow: 0 12px 24px rgba(15, 23, 42, .1);
 }
 
-.public-profile-recipe img {
-    display: block;
-    width: 100%;
+.public-profile-recipe app-recipe-image {
     height: 150px;
-    object-fit: cover;
 }
 
 .public-profile-recipe div {

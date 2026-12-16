@@ -39,6 +39,7 @@ jobs:
             api:
               - 'RecipeHub.Api/**'
               - 'tests/RecipeHub.TranslationTests/**'
+              - 'tests/RecipeHub.AiTests/**'
               - 'RecipeHub.ApplicationService/**'
               - 'RecipeHub.Domain/**'
               - 'RecipeHub.Infrastructure/**'
@@ -69,6 +70,9 @@ jobs:
 
       - name: Test recipe translations with simulated provider responses
         run: dotnet test tests/RecipeHub.TranslationTests --configuration Release --no-build --no-restore
+
+      - name: Test AI features with simulated provider responses
+        run: dotnet test tests/RecipeHub.AiTests --configuration Release --no-build --no-restore
 
       - name: Publish API
         id: publish
@@ -156,6 +160,9 @@ jobs:
         shell: pwsh
         env:
           MYSQL_CONNECTION_STRING: ${{ secrets.MYSQL_CONNECTION_STRING }}
+          NUTRITION_ESTIMATION_MODEL: ${{ vars.NUTRITION_ESTIMATION_MODEL }}
+          INGREDIENT_PHOTO_RECOGNITION_MODEL: ${{ vars.INGREDIENT_PHOTO_RECOGNITION_MODEL }}
+          RECIPE_GENERATION_MODEL: ${{ vars.RECIPE_GENERATION_MODEL }}
           RECIPE_TRANSLATION_MODEL: ${{ vars.RECIPE_TRANSLATION_MODEL }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           SHELFATLAS_API_KEY: ${{ secrets.SHELFATLAS_API_KEY }}
@@ -197,18 +204,20 @@ jobs:
               MySql = $env:MYSQL_CONNECTION_STRING
             }
             NutritionEstimation = @{
+              OpenAIApiKey = $env:OPENAI_API_KEY
+              OpenAIModel = if ($env:NUTRITION_ESTIMATION_MODEL) { $env:NUTRITION_ESTIMATION_MODEL } else { "gpt-6-luna" }
               UsdaApiKey = $env:USDA_API_KEY
             }
             IngredientPhotoRecognition = @{
               OpenAIApiKey = $env:OPENAI_API_KEY
               OpenAIEndpoint = "https://api.openai.com/v1/chat/completions"
-              OpenAIModel = "gpt-4o-mini"
+              OpenAIModel = if ($env:INGREDIENT_PHOTO_RECOGNITION_MODEL) { $env:INGREDIENT_PHOTO_RECOGNITION_MODEL } else { "gpt-6-luna" }
               RateLimitPerMinute = 10
             }
             RecipeGeneration = @{
               OpenAIApiKey = $env:OPENAI_API_KEY
               OpenAIEndpoint = "https://api.openai.com/v1/chat/completions"
-              OpenAIModel = "gpt-4o-mini"
+              OpenAIModel = if ($env:RECIPE_GENERATION_MODEL) { $env:RECIPE_GENERATION_MODEL } else { "gpt-6-luna" }
               RateLimitPerMinute = 10
             }
             RecipeTranslation = @{
@@ -248,7 +257,7 @@ jobs:
               expiryInMinutes = 60
             }
             AIImageGeneration = @{
-              Enabled = $true
+              Enabled = $false
               Provider = $aiProvider
               OpenAIApiKey = $env:OPENAI_API_KEY
               OpenAIEndpoint = "https://api.openai.com/v1/images/edits"
@@ -286,6 +295,16 @@ jobs:
 
           if (-not (Test-Path $productionSettingsPath)) {
             throw "Missing appsettings.Production.json in publish output. The production database configuration was not included."
+          }
+
+          $settings = Get-Content $productionSettingsPath -Raw | ConvertFrom-Json
+          foreach ($feature in 'NutritionEstimation', 'IngredientPhotoRecognition', 'RecipeGeneration') {
+            $model = $settings.$feature.OpenAIModel
+            if ([string]::IsNullOrWhiteSpace($model)) { throw "Missing production model for $feature." }
+            Write-Host "Production model for $feature = $model"
+          }
+          if ($settings.AIImageGeneration.Enabled -ne $false) {
+            throw "Ingredient illustration generation must remain disabled."
           }
 
           if (-not (Test-Path $identityEfPath)) {
