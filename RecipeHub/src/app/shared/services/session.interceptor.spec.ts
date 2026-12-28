@@ -9,7 +9,7 @@ import { UserService } from './user.service';
 describe('API session', () => {
   const api = 'https://api.example.invalid';
   const list = 'recipehub-grocery-v2:account-a';
-  const keys = ['authToken', 'userId', 'userName', 'email', list];
+  const keys = ['authToken', 'userId', 'userName', 'email', 'recipehub-reauth', list];
   let saved: (string | null)[];
   let http: HttpClient;
   let requests: HttpTestingController;
@@ -35,6 +35,30 @@ describe('API session', () => {
     requests.verify();
   });
 
+  it('rejects stale bound writes before dispatch and suppresses late successes on a replacement login', () => {
+    localStorage.setItem('authToken','first');
+    const url = api + '/grocery/preferences';
+    const calls: number[] = [];
+    const submit = http.put(url, {}, {headers: {Authorization:'Bearer first'}});
+    const observer = {next: () => fail('stale result'), error: (e: any) => calls.push(e.status)};
+    submit.subscribe(observer);
+    const old = requests.expectOne(url);
+    localStorage.setItem('authToken','replacement');
+    submit.subscribe(observer);
+    requests.expectNone(url);
+    old.flush({label:'private'});
+    expect(calls).toEqual([409,409]);
+    expect(localStorage.getItem('authToken')).toBe('replacement');
+  });
+
+  it('removes explicitly bound credentials at a foreign origin', () => {
+    const url = 'https://other.invalid';
+    http.get(url,{headers:{Authorization:'Bearer private'}}).subscribe();
+    const call = requests.expectOne(url);
+    expect(call.request.headers.has('Authorization')).toBeFalse();
+    call.flush({});
+  });
+
   it('uses the latest login and ignores a late 401 from the previous account', () => {
     TestBed.inject(UserService);
     localStorage.setItem(list, 'original');
@@ -51,6 +75,18 @@ describe('API session', () => {
     expect(localStorage.getItem('authToken')).toBe('second');
     b.flush(null, { status: 401, statusText: 'Unauthorized' });
     expect(localStorage.getItem('authToken')).toBeNull();
+    expect(TestBed.inject(UserService).groceryOwner()).toBeNull();
+    expect(localStorage.getItem(list)).toBe('original');
+  });
+
+  it('revokes an expired session even when storage cannot write the reauthentication marker', () => {
+    const users = TestBed.inject(UserService);
+    localStorage.setItem('authToken', 'expired');
+    localStorage.setItem(list, 'original');
+    spyOn(Storage.prototype, 'setItem').and.throwError('QuotaExceededError');
+    users.logout(true);
+    expect(localStorage.getItem('authToken')).toBeNull();
+    expect(users.groceryOwner()).toBeNull();
     expect(localStorage.getItem(list)).toBe('original');
   });
 

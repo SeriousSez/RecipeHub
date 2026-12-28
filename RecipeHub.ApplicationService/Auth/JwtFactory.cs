@@ -24,6 +24,7 @@ public sealed class JwtFactory(JwtKeyRing keys, UserManager<User> users) : IJwtF
         var claims = new List<Claim>
         {
             new(JwtRegisteredClaimNames.Sub, user.Id),
+            new(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString("N")),
             new("session_version", SessionVersion(user))
         };
         // The UI uses roles to show navigation. The API reloads them from Identity.

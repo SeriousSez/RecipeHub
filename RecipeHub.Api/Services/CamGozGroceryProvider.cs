@@ -290,9 +290,9 @@ namespace RecipeHub.Api.Services
                         }
                     }
                 }
-                catch (Exception exception)
+                catch (Exception)
                 {
-                    _logger.LogWarning(exception, "Market Fiyatı search failed; falling back to CamGoz");
+                    _logger.LogWarning("Market Fiyatı search failed; falling back to CamGoz");
                     return null;
                 }
             }
@@ -490,9 +490,9 @@ namespace RecipeHub.Api.Services
                 _cache.Set(cacheKey, categories, TimeSpan.FromHours(12));
                 return categories;
             }
-            catch (Exception exception)
+            catch (Exception)
             {
-                _logger.LogWarning(exception, "Market Fiyatı categories could not be loaded; using title fallback");
+                _logger.LogWarning("Market Fiyatı categories could not be loaded; using title fallback");
                 return new List<string>();
             }
         }

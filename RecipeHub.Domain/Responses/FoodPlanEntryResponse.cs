@@ -4,6 +4,8 @@ namespace RecipeHub.Domain.Responses
 {
     public class FoodPlanEntryResponse
     {
+        public bool PrivateMeal { get; set; }
+        public Guid? LibraryRecipeId { get; set; }
         public Guid Id { get; set; }
         public string UserId { get; set; }
         public Guid RecipeId { get; set; }

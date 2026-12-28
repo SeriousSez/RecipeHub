@@ -16,7 +16,7 @@ namespace RecipeHub.Infrastructure.Repositories
         Task<IEnumerable<User>> GetAll();
         Task Update(User user);
         Task Delete(User user);
-        Task CreateSettings(UserSettings settings);
+        Task<UserSettings> CreateSettings(UserSettings settings);
         Task UpdateSettings(UserSettings settings);
         Task DeleteSettings(UserSettings settings);
         Task<UserSettings> GetSettings(User user);

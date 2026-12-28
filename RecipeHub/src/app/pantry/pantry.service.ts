@@ -1,7 +1,7 @@
-import { HttpClient, HttpHeaders } from '@angular/common/http';
+import { HttpClient, HttpHeaders, HttpResponse } from '@angular/common/http';
 import { Injectable } from '@angular/core';
 import { Observable, of } from 'rxjs';
-import { switchMap, tap } from 'rxjs/operators';
+import { map, switchMap, tap } from 'rxjs/operators';
 import { ConfigService } from '../shared/utils/config.service';
 import { PantryItem } from './pantry-item.interface';
 
@@ -21,19 +21,28 @@ export class PantryService {
         this.baseUrl = configService.getApiURI();
     }
 
-    public getItems(userId: string): Observable<PantryItem[]> {
-        return this.http.get<PantryItem[]>(`${this.baseUrl}/account/getpantry?userId=${encodeURIComponent(userId)}`, this.httpOptions);
+    public readDocument(userId: string) {
+        return this.http.get<PantryItem[]>(`${this.baseUrl}/account/getpantry?userId=${encodeURIComponent(userId)}`,
+            { ...this.httpOptions, observe: 'response' }).pipe(map(response => this.document(response)));
     }
 
-    public updateItems(userId: string, items: PantryItem[]): Observable<PantryItem[]> {
-        return this.http.post<PantryItem[]>(`${this.baseUrl}/account/updatepantry`, { userId, items }, this.httpOptions);
+    private document(response: HttpResponse<PantryItem[]>) {
+        const tag = response.headers.get('ETag');
+        if (!tag || !Array.isArray(response.body)) throw Error('Unreadable pantry response');
+        return { items: response.body, tag };
+    }
+
+    public updateItems(userId: string, items: PantryItem[], tag: string) {
+        return this.http.post<PantryItem[]>(`${this.baseUrl}/account/updatepantry`, { userId, items },
+            { headers: this.httpOptions.headers.set('If-Match', tag), observe: 'response' })
+            .pipe(map(response => this.document(response)));
     }
 
     public addItems(items: PantryItemInput[], userId?: string): Observable<PantryItem[]> {
         if (userId) {
-            return this.getItems(userId).pipe(switchMap(accountItems => {
-                const pantryItems = this.mergeItems(accountItems, items);
-                return this.updateItems(userId, pantryItems).pipe(tap(saved => this.persistLocalItems(saved, userId)));
+            return this.readDocument(userId).pipe(switchMap(({ items: accountItems, tag }) => {
+                const pantryItems = this.mergeItems(accountItems, items, true);
+                return this.updateItems(userId, pantryItems, tag).pipe(map(doc => doc.items), tap(saved => this.persistLocalItems(saved, userId)));
             }));
         }
 
@@ -44,9 +53,9 @@ export class PantryService {
 
     public consumeItems(items: PantryItemInput[], userId?: string): Observable<PantryItem[]> {
         if (userId) {
-            return this.getItems(userId).pipe(switchMap(accountItems => {
-                const pantryItems = this.decrementItems(accountItems, items);
-                return this.updateItems(userId, pantryItems).pipe(tap(saved => this.persistLocalItems(saved, userId)));
+            return this.readDocument(userId).pipe(switchMap(({ items: accountItems, tag }) => {
+                const pantryItems = this.decrementItems(accountItems, items, true);
+                return this.updateItems(userId, pantryItems, tag).pipe(map(doc => doc.items), tap(saved => this.persistLocalItems(saved, userId)));
             }));
         }
 
@@ -55,15 +64,17 @@ export class PantryService {
         return of(pantryItems);
     }
 
-    private mergeItems(pantryItems: PantryItem[], items: PantryItemInput[]): PantryItem[] {
+    private mergeItems(pantryItems: PantryItem[], items: PantryItemInput[], account = false): PantryItem[] {
         items.forEach(item => {
             const name = item.name.trim().replace(/\s+/g, ' ');
             if (!name) return;
 
-            const existing = pantryItems.find(candidate => candidate.name.toLowerCase() === name.toLowerCase());
+            // Preserve guest quantity edits. Account additions only combine known, undated lots.
+            const existing = pantryItems.find(candidate => candidate.name.toLowerCase() === name.toLowerCase()
+                && candidate.amountType.toLowerCase() === item.amountType.toLowerCase()
+                && (!account || (!candidate.expirationDate && candidate.amount != null && item.amount != null)));
             if (existing) {
-                existing.amount = item.amount;
-                existing.amountType = item.amountType;
+                existing.amount = account ? existing.amount! + item.amount! : item.amount;
             } else {
                 pantryItems.push({ id: this.createId(), name, amount: item.amount, amountType: item.amountType, expirationDate: null });
             }
@@ -73,26 +84,38 @@ export class PantryService {
         return pantryItems;
     }
 
-    private decrementItems(pantryItems: PantryItem[], items: PantryItemInput[]): PantryItem[] {
+    private decrementItems(pantryItems: PantryItem[], items: PantryItemInput[], account = false): PantryItem[] {
+        const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Copenhagen' });
         items.forEach(item => {
             const name = item.name.trim().replace(/\s+/g, ' ');
             const amount = item.amount ?? 0;
             if (!name || amount <= 0) return;
 
-            const existing = pantryItems.find(candidate =>
+            let remaining = amount;
+            const lots = pantryItems.filter(candidate =>
                 candidate.name.toLowerCase() === name.toLowerCase() &&
-                candidate.amountType.toLowerCase() === item.amountType.toLowerCase());
-
-            if (!existing || existing.amount == null) return;
-
-            existing.amount -= amount;
-            if (existing.amount <= 0) {
-                pantryItems.splice(pantryItems.indexOf(existing), 1);
+                candidate.amountType.toLowerCase() === item.amountType.toLowerCase() &&
+                candidate.amount != null && candidate.amount > 0 &&
+                (!account || !candidate.expirationDate || candidate.expirationDate.slice(0, 10) >= today))
+                .sort((a, b) => (a.expirationDate || '9999-12-31').localeCompare(b.expirationDate || '9999-12-31'));
+            for (const lot of lots) {
+                const used = Math.min(remaining, lot.amount!);
+                lot.amount = lot.amount! - used;
+                remaining -= used;
+                if (lot.amount === 0) pantryItems.splice(pantryItems.indexOf(lot), 1);
+                if (remaining <= 0) break;
             }
         });
 
         pantryItems.sort((first, second) => first.name.localeCompare(second.name));
         return pantryItems;
+    }
+
+    guestStock(): PantryItem[] {
+        try {
+            const items = JSON.parse(localStorage.getItem(this.pantryItemsStorageKey) ?? '[]');
+            return Array.isArray(items) ? items.filter(p => p && typeof p.name === 'string' && typeof p.amountType === 'string') : [];
+        } catch { return []; }
     }
 
     private getLocalItems(): PantryItem[] {

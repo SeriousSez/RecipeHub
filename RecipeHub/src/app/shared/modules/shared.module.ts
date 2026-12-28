@@ -22,10 +22,14 @@ import { FoodPlanModalComponent } from '../../food-plan/food-plan-modal/food-pla
 import { DatePickerComponent } from '../date-picker/date-picker.component';
 import { RecipeSelectionModalComponent } from '../recipe-selection-modal/recipe-selection-modal.component';
 import { RecipeImageComponent } from '../recipe-image/recipe-image.component';
+import { LocationComponent } from '../deals/location.component';
+import { BasketComponent } from '../deals/basket.component';
 
 
 @NgModule({
   declarations: [
+    LocationComponent,
+    BasketComponent,
     Focus,
     SpinnerComponent,
     AlertComponent,
@@ -48,6 +52,8 @@ import { RecipeImageComponent } from '../recipe-image/recipe-image.component';
     TranslateModule
   ],
   exports: [
+    LocationComponent,
+    BasketComponent,
     Focus,
     SpinnerComponent,
     AlertComponent,

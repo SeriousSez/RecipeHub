@@ -2,6 +2,7 @@ using RecipeHub.Domain.Models;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Diagnostics;
 using System.Threading.Tasks;
 
 namespace RecipeHub.Api.Services
@@ -31,14 +32,36 @@ namespace RecipeHub.Api.Services
         public bool IsConfigured(GroceryOfferSearchViewModel model) =>
             TryGetProvider(model, out var provider) && provider.IsConfigured;
 
-        public Task<GroceryOfferSearchResponse> FindNearbyOffersAsync(GroceryOfferSearchViewModel model)
+        public async Task<GroceryOfferSearchResponse> FindNearbyOffersAsync(GroceryOfferSearchViewModel model)
         {
             if (!TryGetProvider(model, out var provider))
             {
                 throw new GroceryOfferProviderException(501);
             }
 
-            return provider.FindNearbyOffersAsync(model);
+            var watch = Stopwatch.StartNew();
+            var result = await provider.FindNearbyOffersAsync(model);
+            if (provider.CountryCode == "DK") return result;
+            var excluded = model.ExcludedChains.Select(DealMatch.Chain).ToHashSet();
+            var preferred = model.PreferredChains.Select(DealMatch.Chain).ToHashSet();
+            var source = provider.CountryCode switch
+            {
+                "SE" => "Primat", "NO" => "Kassalapp", "EE" => "Open Prices", _ => "Market Fiyatı / CamGoz"
+            };
+            result.Offers = result.Offers.Where(o => o.Price > 0 && !excluded.Contains(DealMatch.Chain(o.ChainName)) &&
+                !DealMatch.Forbidden(o.ProductName, model.Avoid) && (o.IsOnlineOnly || o.DistanceKm <= model.RadiusKm))
+                .OrderByDescending(o => preferred.Contains(DealMatch.Chain(o.ChainName))).ToList();
+            foreach (var offer in result.Offers)
+            {
+                offer.Provider = source;
+                offer.PriceStatus = offer.ValidTo < DateTime.UtcNow.Date ? "expired" :
+                    offer.ValidFrom < DateTime.UtcNow.AddDays(-7) ? "stale" : "estimate";
+                offer.MatchQuality = "uncertain";
+            }
+            result.Stores.RemoveAll(s => excluded.Contains(DealMatch.Chain(s.ChainName)) || s.DistanceKm > model.RadiusKm);
+            result.UnmatchedIngredients = model.IngredientNames.Where(i => !result.Offers.Any(o => o.IngredientName == i)).ToList();
+            result.Providers.Add(new(source, result.Offers.Count > 0 ? "ok" : "empty", 1, 1, watch.ElapsedMilliseconds, 0));
+            return result;
         }
 
         private bool TryGetProvider(GroceryOfferSearchViewModel model, out IGroceryProvider provider)

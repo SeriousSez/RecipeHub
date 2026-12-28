@@ -50,15 +50,76 @@ namespace RecipeHub.Infrastructure
         public DbSet<GroceryList> GroceryLists { get; set; }
         public DbSet<GroceryIngredient> GroceryIngredients { get; set; }
         public DbSet<GroceryCategoryFeedback> GroceryCategoryFeedback { get; set; }
+        public DbSet<WeeklyMeal> WeeklyMeals { get; set; }
+        public DbSet<ShoppingList> ShoppingLists { get; set; }
+        public DbSet<ShoppingPreference> ShoppingPreferences { get; set; }
+        public DbSet<ShoppingContribution> ShoppingContributions { get; set; }
+        public DbSet<ShoppingOperation> ShoppingOperations { get; set; }
 
         public DbSet<Fridge> Fridges { get; set; }
         public DbSet<FridgeGrocery> FridgeGroceries { get; set; }
 
         public DbSet<Image> Images { get; set; }
 
+        public async Task<bool> LockOwnerAsync(string owner)
+        {
+            if (Database.CurrentTransaction == null) throw new InvalidOperationException("Owner lock requires a transaction.");
+            var rows = await Users.FromSqlInterpolated(
+                $"SELECT * FROM AspNetUsers WHERE Id = {owner} FOR UPDATE").AsNoTracking().ToListAsync();
+            return rows.SingleOrDefault()?.Id == owner;
+        }
+
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
             base.OnModelCreating(modelBuilder);
+
+            modelBuilder.Entity<WeeklyMeal>(b =>
+            {
+                b.HasOne<User>().WithMany().HasForeignKey(x => x.OwnerId).IsRequired();
+                b.HasIndex(x => new { x.OwnerId, x.PlannedDate, x.MealSlot }).IsUnique();
+                b.Property(x => x.MealSlot).IsRequired().HasMaxLength(16);
+                b.Property(x => x.Document).IsRequired().HasColumnType("longtext");
+            });
+            modelBuilder.Entity<ShoppingPreference>(b =>
+            {
+                b.HasKey(x => x.OwnerId);
+                b.HasOne<User>().WithOne().HasForeignKey<ShoppingPreference>(x => x.OwnerId).IsRequired();
+                b.Property(x => x.Document).IsRequired().HasColumnType("text");
+            });
+            modelBuilder.Entity<ShoppingList>(b =>
+            {
+                b.HasIndex(x => x.OwnerId).IsUnique();
+                b.HasOne<User>().WithOne().HasForeignKey<ShoppingList>(x => x.OwnerId).IsRequired();
+                b.Property(x => x.Version).IsConcurrencyToken();
+            });
+            modelBuilder.Entity<ShoppingContribution>(b =>
+            {
+                b.HasKey(x => new { x.ListId, x.ItemId });
+                b.HasOne<ShoppingList>().WithMany().HasForeignKey(x => x.ListId);
+                b.HasIndex(x => new { x.ListId, x.SnapshotId, x.LineNumber }).IsUnique();
+                b.HasIndex(x => new { x.ListId, x.DeletedUtc });
+                b.Property(x => x.Amount).HasPrecision(28, 12);
+                b.Property(x => x.Name).IsRequired().HasMaxLength(200);
+                b.Property(x => x.AmountType).IsRequired().HasMaxLength(48);
+                b.Property(x => x.Source).IsRequired().HasMaxLength(16);
+                b.Property(x => x.SourceWeek).HasColumnType("char(10)");
+                b.Property(x => x.SourceRecipeTitle).HasMaxLength(300);
+                b.Property(x => x.SourceRecipeCreator).HasMaxLength(256);
+                b.Property(x => x.Category).HasMaxLength(100);
+                b.Property(x => x.Description).HasColumnType("text");
+                b.Property(x => x.Occurrences).HasColumnType("text");
+            });
+            modelBuilder.Entity<ShoppingOperation>(b =>
+            {
+                b.HasKey(x => new { x.ListId, x.OperationId });
+                b.HasOne<ShoppingList>().WithMany().HasForeignKey(x => x.ListId);
+                b.HasIndex(x => new { x.ListId, x.Digest }).IsUnique();
+                b.HasIndex(x => new { x.ListId, x.SnapshotId }).IsUnique();
+                b.Property(x => x.Kind).IsRequired().HasMaxLength(16);
+                b.Property(x => x.RequestHash).IsRequired().HasColumnType("char(64)");
+                b.Property(x => x.Digest).HasColumnType("char(64)");
+                b.Property(x => x.AcceptedLines).HasColumnType("text");
+            });
 
             modelBuilder.Entity<Recipe>()
                 .HasOne(recipe => recipe.Creator)

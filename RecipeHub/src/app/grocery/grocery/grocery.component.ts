@@ -1,3 +1,6 @@
+import { optimize, priceState, Strategies } from '../../shared/deals/basket';
+import { ShoppingLocation } from '../../shared/deals/shopping-location.service';
+import { PantryItem } from '../../pantry/pantry-item.interface';
 import { Subscription, timeout } from 'rxjs';
 import { consolidate, normalizedName } from '../../shared/utils/servings';
 import { recipeUnit } from '../../recipe/models/recipe-format';
@@ -13,7 +16,7 @@ import { finalize } from 'rxjs/operators';
 import { TranslateService } from '@ngx-translate/core';
 import { PantryService } from 'src/app/pantry/pantry.service';
 import { UserService } from 'src/app/shared/services/user.service';
-import { GroceryCostEstimate, GroceryIngredientOffer, GroceryNearbyStore, GroceryOfferCategory, GroceryOfferGroup, GroceryOfferSearchResponse, GroceryShoppingPreference } from 'src/app/shared/models/grocery-offer-search.interface';
+import { GroceryIngredientOffer, GroceryNearbyStore, GroceryOfferCategory, GroceryOfferGroup, GroceryOfferSearchResponse, GroceryShoppingPreference } from 'src/app/shared/models/grocery-offer-search.interface';
 import { classifyIngredient } from 'src/app/recipe/models/ingredient-taxonomy';
 
 interface GroceryIngredientGroup {
@@ -53,8 +56,17 @@ export class GroceryComponent implements OnInit {
   nearbyOfferResults: GroceryOfferSearchResponse | null = null;
   nearbyOfferErrorKey: string = '';
   dealsCollapsed: boolean = false;
-  offerSearchRadiusKm: number = 10;
-  readonly offerRadiusOptions: string[] = ['5', '10', '25', '50'];
+  visits = 3;
+  progress = { done: 0, total: 0 };
+  strategies?: Strategies;
+  stock: PantryItem[] | null = [];
+  private shoppingRequest?: Subscription;
+  private locationChange?: Subscription;
+  private quoted: Ingredient[] = [];
+  showPlanner = false;
+  avoid = '';
+  priceState = priceState;
+  expandedProducts = new Set<string>();
   offerShoppingPreference: GroceryShoppingPreference = 'balanced';
   readonly offerShoppingPreferences: GroceryShoppingPreference[] = ['balanced', 'budget', 'deals', 'organic', 'premium'];
   ingredientOfferCategories: Record<string, GroceryOfferCategory> = {};
@@ -64,7 +76,6 @@ export class GroceryComponent implements OnInit {
   retryingOfferIngredients: Set<string> = new Set<string>();
   collapsedOfferIngredients: Set<string> = new Set<string>();
   readonly offerCategories: GroceryOfferCategory[] = ['auto', 'produce', 'dairy', 'meat', 'bakery', 'pantry', 'candy', 'chocolate', 'beverages'];
-  private lastOfferLocation: { latitude: number; longitude: number } | null = null;
   confirmClearList: boolean = false;
   showRecipeSelectionModal: boolean = false;
   loadingRecipes: boolean = false;
@@ -97,13 +108,34 @@ export class GroceryComponent implements OnInit {
   private recipesRequest?: Subscription;
   private languageSubscription?: Subscription;
   private authSubscription?: Subscription;
+  private listSubscription?: Subscription;
+  private canonicalIds = new Map<string, string | undefined>();
 
-  constructor(public groceryService: GroceryService, private ingredientService: IngredientService, private recipeService: RecipeService, private datepipe: DatePipe, private router: Router, private translateService: TranslateService, private pantryService: PantryService, private userService: UserService) { }
+  constructor(public groceryService: GroceryService, private ingredientService: IngredientService, private recipeService: RecipeService, private datepipe: DatePipe, private router: Router, private translateService: TranslateService, private pantryService: PantryService, private userService: UserService, public shopping: ShoppingLocation) { }
 
   ngOnInit() {
+    this.locationChange = this.shopping.changed.subscribe(() => {
+      this.nearbyOfferResults = null;
+      this.strategies = undefined;
+    });
+    this.listSubscription = this.groceryService.changed.subscribe(() => {
+      const selected = this.selectedIngredients.flatMap(i => this.getSourceIngredients(i));
+      const stamps = new Map(selected.map(i => [i.itemId, i.stamp]));
+      const editor = this.editingIngredient;
+      const before = JSON.stringify(this.ingredients);
+      this.getIngredients();
+      if (before !== JSON.stringify(this.ingredients)) this.cancelSearch();
+      const visible = this.viewMode === 'all' ? this.consolidatedIngredients : this.ingredients;
+      this.selectedIngredients = visible.filter(i => this.getSourceIngredients(i).every(
+        row => !!row.itemId && stamps.has(row.itemId) && stamps.get(row.itemId) === row.stamp));
+      this.editingIngredient = editor && this.ingredients.find(i => i.itemId === editor.itemId && i.stamp === editor.stamp) || null;
+    });
+    this.groceryService.refresh();
     this.authSubscription = this.userService.authStatus$.subscribe(() => {
       this.selectedIngredients = [];
-      this.nearbyOfferResults = null;
+      this.cancelSearch();
+      this.stock = [];
+      this.avoid = '';
       this.cancelEditingIngredient();
       this.getIngredients(false);
       this.loadIngredientTranslations();
@@ -116,7 +148,10 @@ export class GroceryComponent implements OnInit {
   }
 
   ngOnDestroy() {
+    this.locationChange?.unsubscribe();
+    this.cancelSearch();
     this.authSubscription?.unsubscribe();
+    this.listSubscription?.unsubscribe();
     this.languageSubscription?.unsubscribe();
     this.labelsRequest?.unsubscribe();
     this.localRequest?.unsubscribe();
@@ -128,11 +163,6 @@ export class GroceryComponent implements OnInit {
     this.selectedIngredients = [];
     this.getIngredients(false);
     this.loadIngredientTranslations();
-  }
-
-  claimLegacyList() {
-    this.groceryService.claimLegacyList();
-    this.getIngredients();
   }
 
   getIngredients(refreshTranslations: boolean = true) {
@@ -216,6 +246,8 @@ export class GroceryComponent implements OnInit {
         ));
         this.ingredientNameLabels = Object.fromEntries(sortedIngredients.map(ingredient => [normalizedName(ingredient.name), ingredient.displayName?.trim() || ingredient.name]));
         this.ingredientOptionLabels = Object.fromEntries(sortedIngredients.map(ingredient => [ingredient.name, ingredient.displayName?.trim() || ingredient.name]));
+        this.canonicalIds.clear();
+        for (const i of sortedIngredients) this.canonicalIds.set(i.name, this.canonicalIds.has(i.name) ? undefined : i.id);
         this.ingredientOptions = sortedIngredients.map(ingredient => ingredient.name);
         this.translateLocalIngredients();
       },
@@ -343,62 +375,16 @@ export class GroceryComponent implements OnInit {
     return this.nearbyOfferResults?.stores.slice(0, 8) ?? [];
   }
 
-  get hasOldOfferData(): boolean {
-    const cutoff = Date.now() - 90 * 24 * 60 * 60 * 1000;
-    return this.nearbyOfferResults?.offers.some(offer => {
-      const validFrom = offer.validFrom ? Date.parse(offer.validFrom) : NaN;
-      return Number.isFinite(validFrom) && validFrom < cutoff;
-    }) ?? false;
+  calculate() {
+    this.strategies = this.nearbyOfferResults ? optimize(this.quoted, this.nearbyOfferResults.offers,
+      this.stock ?? [], this.shopping.options, this.visits) : undefined;
   }
 
-  isOldOffer(offer: GroceryOfferGroup['offers'][number]): boolean {
-    const validFrom = offer.validFrom ? Date.parse(offer.validFrom) : NaN;
-    return Number.isFinite(validFrom) && validFrom < Date.now() - 90 * 24 * 60 * 60 * 1000;
-  }
-
-  get costEstimate(): GroceryCostEstimate | null {
-    const offers = this.getEstimatedOffers();
-    if (offers.length === 0 || this.getEstimateCurrencies(offers).length !== 1) return null;
-
-    const total = offers.reduce((sum, offer) => sum + offer.price, 0);
-    const originalTotal = offers.reduce((sum, offer) => sum + (offer.originalPrice && offer.originalPrice > offer.price ? offer.originalPrice : offer.price), 0);
-
-    return {
-      currency: offers[0].currency,
-      total,
-      originalTotal,
-      savings: originalTotal - total,
-      coveredCount: offers.length,
-      totalCount: this.nearbyOfferGroups.length + (this.nearbyOfferResults?.unmatchedIngredients.length ?? 0),
-      usesOldPrices: offers.some(offer => this.isOldOffer(offer))
-    };
-  }
-
-  get hasMixedOfferCurrencies(): boolean {
-    return this.getEstimateCurrencies(this.getEstimatedOffers()).length > 1;
-  }
-
-  private getEstimatedOffers(): GroceryIngredientOffer[] {
-    if (!this.nearbyOfferResults) return [];
-
-    return this.nearbyOfferGroups
-      .map(group => this.selectEstimateOffer(group.offers))
-      .filter((offer): offer is GroceryIngredientOffer => !!offer);
-  }
-
-  private selectEstimateOffer(offers: GroceryIngredientOffer[]): GroceryIngredientOffer | null {
-    const pricedOffers = offers.filter(offer => Number.isFinite(offer.price) && offer.price > 0 && !!offer.currency?.trim());
-    if (pricedOffers.length === 0) return null;
-
-    if (this.offerShoppingPreference === 'budget' || this.offerShoppingPreference === 'deals') {
-      return pricedOffers.reduce((cheapest, offer) => offer.price < cheapest.price ? offer : cheapest);
-    }
-
-    return pricedOffers[0];
-  }
-
-  private getEstimateCurrencies(offers: GroceryIngredientOffer[]): string[] {
-    return Array.from(new Set(offers.map(offer => offer.currency.trim().toUpperCase())));
+  cancelSearch() {
+    this.shoppingRequest?.unsubscribe();
+    this.nearbyOfferResults = null;
+    this.strategies = undefined;
+    this.nearbyOfferErrorKey = '';
   }
 
   get sortLabel() {
@@ -421,6 +407,7 @@ export class GroceryComponent implements OnInit {
     if (!name || this.draftIngredientAmount == null || this.draftIngredientAmount <= 0) return;
 
     const ingredient: Ingredient = {
+      id: this.canonicalIds.get(name),
       name,
       description: '',
       amount: this.draftIngredientAmount,
@@ -467,12 +454,13 @@ export class GroceryComponent implements OnInit {
     const originalIngredientName = originalIngredient.name;
     const updatedIngredient: Ingredient = {
       ...originalIngredient,
-      id: name === originalIngredient.name ? originalIngredient.id : undefined,
+      id: name === originalIngredient.name ? originalIngredient.id : this.canonicalIds.get(name),
+      category: name === originalIngredient.name ? originalIngredient.category : undefined,
       name,
       amount: this.editIngredientAmount,
       amountType: this.editIngredientUnit
     };
-    this.groceryService.updateIngredientInList(originalIngredient, updatedIngredient);
+    if (this.groceryService.updateIngredientInList(originalIngredient, updatedIngredient) !== updatedIngredient) return;
 
     delete this.ingredientOfferCategories[originalIngredientName];
     this.nearbyOfferResults = null;
@@ -482,11 +470,7 @@ export class GroceryComponent implements OnInit {
   }
 
   removeSelectedFromIngredients() {
-    [...this.selectedIngredients].forEach(ingredient => {
-      this.getSourceIngredients(ingredient).forEach(sourceIngredient => {
-        this.groceryService.removeIngredientFromList(sourceIngredient);
-      });
-    });
+    this.groceryService.removeItems(this.selectedIngredients.flatMap(i => this.getSourceIngredients(i)));
     this.selectedIngredients = [];
     this.getIngredients();
   }
@@ -495,6 +479,10 @@ export class GroceryComponent implements OnInit {
     if (this.selectedIngredients.length === 0 || this.addingToPantry) return;
 
     const userId = this.userService.isAuthenticated() ? this.userService.getUserId() : undefined;
+    if (userId) {
+      this.groceryService.removeItems(this.selectedIngredients.flatMap(i => this.getSourceIngredients(i)), true);
+      return;
+    }
     this.addingToPantry = true;
     this.pantryService.addItems(this.selectedIngredients.map(ingredient => ({
       name: ingredient.name,
@@ -503,58 +491,52 @@ export class GroceryComponent implements OnInit {
     })), userId || undefined).pipe(finalize(() => this.addingToPantry = false)).subscribe({});
   }
 
-  findNearbyOffers() {
-    if (this.searchingNearbyOffers || !this.hasIngredients) return;
-
-    this.ratedOfferCategories.clear();
-
-    if (typeof navigator === 'undefined' || !navigator.geolocation) {
-      this.nearbyOfferErrorKey = 'grocery.locationUnavailable';
-      return;
+  findNearbyOffers(retry?: string) {
+    if (this.searchingNearbyOffers) return;
+    if (!this.hasIngredients) { this.showPlanner = true; this.shopping.open = !this.shopping.place; return; }
+    if (!retry) {
+      this.cancelSearch();
+      this.ratedOfferCategories.clear();
+      this.expandedProducts.clear();
+      this.quoted = [...this.getOfferSearchIngredients()];
     }
-
+    const items = retry ? this.quoted.filter(i => i.name === retry) : this.quoted;
+    const ingredientNames = Array.from(new Set(items.map(i => i.name.trim())));
+    if (!ingredientNames.length || ingredientNames.length > 50) { this.nearbyOfferErrorKey = 'deal.limit'; return; }
+    this.progress = { done: 0, total: ingredientNames.length };
     this.searchingNearbyOffers = true;
     this.nearbyOfferErrorKey = '';
-
-    navigator.geolocation.getCurrentPosition(position => {
-      const ingredients = this.getOfferSearchIngredients();
-      this.lastOfferLocation = { latitude: position.coords.latitude, longitude: position.coords.longitude };
-      this.groceryService.findNearbyOffers({
-        ingredientNames: ingredients.map(ingredient => ingredient.name),
-        ingredientContexts: this.getIngredientContexts(ingredients),
-        ingredientCategories: this.getCategoryOverrides(ingredients.map(ingredient => ingredient.name)),
-        shoppingPreference: this.offerShoppingPreference,
-        countryCode: this.getOfferCountryCode(position.coords.latitude, position.coords.longitude),
-        latitude: position.coords.latitude,
-        longitude: position.coords.longitude,
-        radiusKm: this.offerSearchRadiusKm
-      }).pipe(finalize(() => this.searchingNearbyOffers = false)).subscribe({
-        next: result => {
-          this.nearbyOfferResults = result;
+    this.shoppingRequest = this.shopping.search({
+      ingredientNames, ingredientContexts: this.getIngredientContexts(items),
+      ingredientCategories: this.getCategoryOverrides(ingredientNames),
+      shoppingPreference: this.offerShoppingPreference, forceRefresh: !!retry,
+      avoid: this.avoid.split(',').map(x => x.trim()).filter(Boolean)
+    }, (done, total, partial) => {
+      this.progress = { done, total };
+      if (!retry && done < total) {
+        this.nearbyOfferResults = partial;
+        this.dealsCollapsed = false;
+      }
+    }).pipe(finalize(() => { this.searchingNearbyOffers = false; this.retryingOfferIngredients.clear(); })).subscribe({
+      next: ({ offers, stock }) => {
+        this.stock = stock;
+        if (retry) this.mergeIngredientOfferResult(retry, offers);
+        else {
+          this.nearbyOfferResults = offers;
           this.dealsCollapsed = false;
           this.collapsedOfferIngredients.clear();
-        },
-        error: error => this.setNearbyOfferError(error)
-      });
-    }, error => {
-      this.searchingNearbyOffers = false;
-      this.nearbyOfferErrorKey = error.code === 1 ? 'grocery.locationPermissionDenied' : 'grocery.locationUnavailable';
-    }, {
-      enableHighAccuracy: false,
-      timeout: 10000,
-      maximumAge: 0
+          for (const group of this.nearbyOfferGroups) {
+            if (offers.offers.length > 8) this.collapsedOfferIngredients.add(group.ingredientName.toLowerCase());
+          }
+        }
+        this.calculate();
+      },
+      error: error => { if (!['denied','unavailable','changed'].includes(error.message)) this.setNearbyOfferError(error); }
     });
   }
 
   getOfferCategory(ingredientName: string): GroceryOfferCategory {
     return this.ingredientOfferCategories[ingredientName] ?? 'auto';
-  }
-
-  get offerRadiusLabels(): Record<string, string> {
-    return this.offerRadiusOptions.reduce((labels, radius) => {
-      labels[radius] = `${radius} km`;
-      return labels;
-    }, {} as Record<string, string>);
   }
 
   getOfferCategoryLabels(ingredientName: string): Record<string, string> {
@@ -576,10 +558,6 @@ export class GroceryComponent implements OnInit {
       labels[preference] = this.translateService.instant(`grocery.offerShoppingPreferences.${preference}`);
       return labels;
     }, {} as Record<string, string>);
-  }
-
-  setOfferSearchRadius(radius: string) {
-    this.offerSearchRadiusKm = Number(radius);
   }
 
   setOfferShoppingPreference(preference: GroceryShoppingPreference) {
@@ -643,24 +621,9 @@ export class GroceryComponent implements OnInit {
   }
 
   retryIngredientOffers(ingredientName: string) {
-    if (!this.lastOfferLocation || this.isRetryingIngredient(ingredientName)) return;
-
+    if (this.searchingNearbyOffers || !this.nearbyOfferResults) return;
     this.retryingOfferIngredients.add(ingredientName);
-    this.nearbyOfferErrorKey = '';
-    this.groceryService.findNearbyOffers({
-      ingredientNames: [ingredientName],
-      ingredientContexts: this.getIngredientContexts(this.getOfferSearchIngredients().filter(ingredient => ingredient.name === ingredientName)),
-      ingredientCategories: this.getCategoryOverrides([ingredientName]),
-      shoppingPreference: this.offerShoppingPreference,
-      countryCode: this.getOfferCountryCode(this.lastOfferLocation.latitude, this.lastOfferLocation.longitude),
-      forceRefresh: true,
-      latitude: this.lastOfferLocation.latitude,
-      longitude: this.lastOfferLocation.longitude,
-      radiusKm: this.offerSearchRadiusKm
-    }).pipe(finalize(() => this.retryingOfferIngredients.delete(ingredientName))).subscribe({
-      next: result => this.mergeIngredientOfferResult(ingredientName, result),
-      error: error => this.setNearbyOfferError(error)
-    });
+    this.findNearbyOffers(ingredientName);
   }
 
   getStoreMapUrl(store: GroceryNearbyStore) {
@@ -679,16 +642,6 @@ export class GroceryComponent implements OnInit {
       if (details) contexts[ingredient.name] = details;
       return contexts;
     }, {} as Record<string, string>);
-  }
-
-  private getOfferCountryCode(latitude?: number, longitude?: number): 'DK' | 'EE' | 'TR' {
-    if (latitude !== undefined && longitude !== undefined) {
-      if (latitude >= 54.5 && latitude <= 57.8 && longitude >= 8.0 && longitude <= 15.2) return 'DK';
-      if (latitude >= 57.5 && latitude <= 59.8 && longitude >= 21.5 && longitude <= 28.3) return 'EE';
-      if (latitude >= 35.8 && latitude <= 42.2 && longitude >= 25.5 && longitude <= 45.1) return 'TR';
-    }
-
-    return 'DK';
   }
 
   private getCategoryOverrides(ingredientNames: string[]) {
@@ -718,6 +671,7 @@ export class GroceryComponent implements OnInit {
 
     this.nearbyOfferResults = {
       ...this.nearbyOfferResults,
+      providers: result.providers,
       stores: result.stores.length > 0 ? result.stores : this.nearbyOfferResults.stores,
       offers: mergedOffers,
       ingredientDisplayNames: {
@@ -746,9 +700,7 @@ export class GroceryComponent implements OnInit {
 
   removeIngredient(ingredient: Ingredient) {
     if (this.editingIngredient === ingredient) this.cancelEditingIngredient();
-    this.getSourceIngredients(ingredient).forEach(sourceIngredient => {
-      this.groceryService.removeIngredientFromList(sourceIngredient);
-    });
+    this.groceryService.removeItems(this.getSourceIngredients(ingredient));
     this.selectedIngredients = this.selectedIngredients.filter(item => item !== ingredient);
     this.getIngredients();
   }
@@ -763,6 +715,7 @@ export class GroceryComponent implements OnInit {
   }
 
   toggleIngredientSelected(ingredient: Ingredient) {
+    this.cancelSearch();
     var index = this.selectedIngredients.indexOf(ingredient, 0);
     if (index > -1) {
       this.selectedIngredients.splice(index, 1);
@@ -772,6 +725,7 @@ export class GroceryComponent implements OnInit {
   }
 
   toggleIngredientGroupSelected(group: GroceryIngredientGroup) {
+    this.cancelSearch();
     if (this.isIngredientGroupSelected(group)) {
       this.selectedIngredients = this.selectedIngredients.filter(selectedIngredient =>
         !group.ingredients.some(ingredient => selectedIngredient === ingredient || this.getSourceIngredients(selectedIngredient).includes(ingredient)));
@@ -803,18 +757,8 @@ export class GroceryComponent implements OnInit {
   }
 
   clearSelection() {
+    this.cancelSearch();
     this.selectedIngredients = [];
-  }
-
-  removeIngredientFromList(ingredient: Ingredient) {
-    var index = this.ingredients.indexOf(ingredient, 0);
-    if (index > -1) {
-      this.ingredients.splice(index, 1);
-    } else {
-      this.ingredients.push(ingredient);
-    }
-
-    this.getIngredients();
   }
 
   displayDateOnly(created: string) {

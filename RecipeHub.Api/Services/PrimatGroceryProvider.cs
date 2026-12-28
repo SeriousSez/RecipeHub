@@ -52,8 +52,9 @@ namespace RecipeHub.Api.Services
             }).ToList();
             var results = await Task.WhenAll(searches);
 
-            var offers = results.SelectMany(result => result.Products.Take(5).Select(product => MapOffer(result.Ingredient, product, distanceByStoreKey))).ToList();
-            var stores = offers.GroupBy(offer => offer.ChainName, StringComparer.OrdinalIgnoreCase).Select(group => new GroceryNearbyStoreViewModel
+            var offers = results.SelectMany(result => result.Products.Where(p => p.Available != false).Take(5)
+                .Select(product => MapOffer(result.Ingredient, product, distanceByStoreKey))).ToList();
+            var stores = offers.Where(o => !o.LocationUnknown).GroupBy(offer => offer.ChainName, StringComparer.OrdinalIgnoreCase).Select(group => new GroceryNearbyStoreViewModel
             {
                 Id = group.Key,
                 Name = group.Key,
@@ -101,9 +102,9 @@ namespace RecipeHub.Api.Services
                 _cache.Set(cacheKey, nearbyStores, TimeSpan.FromHours(6));
                 return nearbyStores;
             }
-            catch (Exception exception)
+            catch (Exception)
             {
-                _logger.LogWarning(exception, "Primat store resolve failed");
+                _logger.LogWarning("Primat store resolve failed");
                 return new PrimatNearbyStores();
             }
         }
@@ -125,7 +126,7 @@ namespace RecipeHub.Api.Services
                 using var response = await client.SendAsync(message);
                 if (!response.IsSuccessStatusCode)
                 {
-                    _logger.LogWarning("Primat product search failed with status {StatusCode} for query {Query}", (int)response.StatusCode, query);
+                    _logger.LogWarning("Primat product search failed with status {StatusCode}", (int)response.StatusCode);
                     return new List<PrimatProduct>();
                 }
 
@@ -135,17 +136,16 @@ namespace RecipeHub.Api.Services
                 _cache.Set(cacheKey, products, TimeSpan.FromHours(1));
                 return products;
             }
-            catch (Exception exception)
+            catch (Exception)
             {
-                _logger.LogWarning(exception, "Primat product search failed for query {Query}", query);
+                _logger.LogWarning("Primat product search failed");
                 return new List<PrimatProduct>();
             }
         }
 
         private static GroceryIngredientOfferViewModel MapOffer(string ingredient, PrimatProduct product, IReadOnlyDictionary<string, double> distanceByStoreKey)
         {
-            var price = product.Prices?.Effective ?? product.Prices?.Regular ?? 0;
-            var originalPrice = product.Prices?.Regular > price ? product.Prices?.Regular : (decimal?)null;
+            var price = product.Prices?.Regular ?? 0;
             var chainName = CultureInfo.InvariantCulture.TextInfo.ToTitleCase(product.Chain ?? "");
             var storeKey = $"{product.Chain}:{product.StoreId}";
             var distanceKm = distanceByStoreKey.TryGetValue(storeKey, out var distance) ? distance : 0;
@@ -153,6 +153,7 @@ namespace RecipeHub.Api.Services
             return new GroceryIngredientOfferViewModel
             {
                 IngredientName = ingredient,
+                PackageSize = product.Package, StoreId = storeKey, LocationUnknown = !distanceByStoreKey.ContainsKey(storeKey),
                 ProductName = product.Name,
                 ProductId = product.ProductId,
                 OfferId = $"{ingredient}|{product.Chain}|{product.StoreId}|{product.ProductId}",
@@ -161,12 +162,9 @@ namespace RecipeHub.Api.Services
                 StoreName = chainName,
                 DistanceKm = distanceKm,
                 Price = price,
-                OriginalPrice = originalPrice,
-                DiscountPercentage = originalPrice > 0 ? (int?)Math.Round((originalPrice.Value - price) / originalPrice.Value * 100) : null,
                 Currency = "SEK",
-                PriceKind = product.Prices?.Offer != null ? "campaign" : "regular",
-                ValidFrom = product.Prices?.Offer?.ValidFrom,
-                ValidTo = product.Prices?.Offer?.ValidUntil,
+                PriceKind = "regular",
+                LastSeen = product.Confirmed?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
                 ImageUrl = product.Urls?.Image
             };
         }
@@ -201,6 +199,9 @@ namespace RecipeHub.Api.Services
             [JsonPropertyName("store_id")] public string StoreId { get; set; }
             [JsonPropertyName("product_id")] public string ProductId { get; set; }
             [JsonPropertyName("name")] public string Name { get; set; }
+            [JsonPropertyName("package")] public string Package { get; set; }
+            [JsonPropertyName("available")] public bool? Available { get; set; }
+            [JsonPropertyName("confirmed_at")] public DateTime? Confirmed { get; set; }
             [JsonPropertyName("gtin")] public string Gtin { get; set; }
             [JsonPropertyName("prices")] public PrimatPrices Prices { get; set; }
             [JsonPropertyName("urls")] public PrimatUrls Urls { get; set; }

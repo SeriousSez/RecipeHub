@@ -148,42 +148,52 @@ namespace RecipeHub
             });
             services.AddHttpClient<IIngredientPhotoRecognitionService, OpenAiIngredientPhotoRecognitionService>();
             services.AddHttpClient<IRecipeGenerationService, OpenAiRecipeGenerationService>();
-            services.AddHttpClient("Madpris", client =>
+            services.AddSingleton<ProviderBudget>();
+            services.AddSingleton<DealRequests>();
+            void Budget(IHttpClientBuilder builder, string provider) => builder.RemoveAllLoggers()
+                .ConfigurePrimaryHttpMessageHandler(() => new System.Net.Http.HttpClientHandler { AllowAutoRedirect = false })
+                .AddHttpMessageHandler(sp => new BudgetHandler(provider, sp.GetRequiredService<ProviderBudget>()));
+            Budget(services.AddHttpClient("Photon", client =>
+            {
+                client.BaseAddress = new Uri(Configuration["Photon:BaseUrl"] ?? "https://photon.komoot.io/");
+                client.DefaultRequestHeaders.UserAgent.ParseAdd("RecipeHub/1.0 (shopping location)");
+            }), "Photon");
+            Budget(services.AddHttpClient("Madpris", client =>
             {
                 client.BaseAddress = new Uri(Configuration["Madpris:BaseUrl"] ?? "https://madpris.gratis.dk/");
-                client.Timeout = TimeSpan.FromSeconds(60);
-            });
-            services.AddHttpClient("ShelfAtlas", client =>
+                client.Timeout = TimeSpan.FromSeconds(12);
+            }), "Madpris");
+            Budget(services.AddHttpClient("ShelfAtlas", client =>
             {
                 client.BaseAddress = new Uri(Configuration["ShelfAtlas:BaseUrl"] ?? "https://api.shelfatlas.com/api/v1/public/catalog/");
-                client.Timeout = TimeSpan.FromSeconds(20);
-            });
-            services.AddHttpClient("CamGoz", client =>
+                client.Timeout = TimeSpan.FromSeconds(9);
+            }), "ShelfAtlas");
+            Budget(services.AddHttpClient("CamGoz", client =>
             {
                 client.BaseAddress = new Uri(Configuration["CamGoz:BaseUrl"] ?? "https://camgoz.jojapi.net/");
-                client.Timeout = TimeSpan.FromSeconds(30);
-            });
-            services.AddHttpClient("MarketFiyati", client =>
+                client.Timeout = TimeSpan.FromSeconds(12);
+            }), "CamGoz");
+            Budget(services.AddHttpClient("MarketFiyati", client =>
             {
                 client.BaseAddress = new Uri(Configuration["MarketFiyati:BaseUrl"] ?? "https://api.marketfiyati.org.tr/api/v2/");
-                client.Timeout = TimeSpan.FromSeconds(30);
-            });
-            services.AddHttpClient("OpenPrices", client =>
+                client.Timeout = TimeSpan.FromSeconds(12);
+            }), "MarketFiyati");
+            Budget(services.AddHttpClient("OpenPrices", client =>
             {
                 client.BaseAddress = new Uri(Configuration["OpenPrices:BaseUrl"] ?? "https://prices.openfoodfacts.org/");
                 client.DefaultRequestHeaders.UserAgent.ParseAdd(Configuration["OpenPrices:UserAgent"] ?? "RecipeHub/1.0");
-                client.Timeout = TimeSpan.FromSeconds(30);
-            });
-            services.AddHttpClient("Primat", client =>
+                client.Timeout = TimeSpan.FromSeconds(12);
+            }), "OpenPrices");
+            Budget(services.AddHttpClient("Primat", client =>
             {
                 client.BaseAddress = new Uri(Configuration["Primat:BaseUrl"] ?? "https://primat.nu/api/v3/");
-                client.Timeout = TimeSpan.FromSeconds(30);
-            });
-            services.AddHttpClient("Kassalapp", client =>
+                client.Timeout = TimeSpan.FromSeconds(12);
+            }), "Primat");
+            Budget(services.AddHttpClient("Kassalapp", client =>
             {
                 client.BaseAddress = new Uri(Configuration["Kassalapp:BaseUrl"] ?? "https://kassal.app/api/v1/");
-                client.Timeout = TimeSpan.FromSeconds(30);
-            });
+                client.Timeout = TimeSpan.FromSeconds(12);
+            }), "Kassalapp");
             services.AddScoped<IGroceryProvider, MadprisGroceryOfferService>();
             services.AddScoped<IGroceryProvider, CamGozGroceryProvider>();
             services.AddScoped<IGroceryProvider, OpenPricesGroceryProvider>();
@@ -212,7 +222,7 @@ namespace RecipeHub
                     )
                     .AllowAnyMethod()
                     .AllowAnyHeader()
-                    .WithExposedHeaders("Authorization")
+                    .WithExposedHeaders("Authorization", "ETag")
                     .AllowCredentials());
             });
 

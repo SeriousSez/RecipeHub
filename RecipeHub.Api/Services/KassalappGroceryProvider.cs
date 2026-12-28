@@ -92,8 +92,7 @@ namespace RecipeHub.Api.Services
                 using var response = await client.SendAsync(message);
                 if (!response.IsSuccessStatusCode)
                 {
-                    var errorBody = await response.Content.ReadAsStringAsync();
-                    _logger.LogWarning("Kassalapp physical-stores lookup failed with status {StatusCode}: {ErrorBody}", (int)response.StatusCode, errorBody);
+                    _logger.LogWarning("Kassalapp physical-stores lookup failed with status {StatusCode}", (int)response.StatusCode);
                     return distanceByChain;
                 }
 
@@ -122,9 +121,9 @@ namespace RecipeHub.Api.Services
                 _cache.Set(cacheKey, distanceByChain, TimeSpan.FromHours(6));
                 return distanceByChain;
             }
-            catch (Exception exception)
+            catch (Exception)
             {
-                _logger.LogWarning(exception, "Kassalapp physical-stores lookup failed");
+                _logger.LogWarning("Kassalapp physical-stores lookup failed");
                 return distanceByChain;
             }
         }
@@ -160,8 +159,7 @@ namespace RecipeHub.Api.Services
                 using var response = await client.SendAsync(message);
                 if (!response.IsSuccessStatusCode)
                 {
-                    var errorBody = await response.Content.ReadAsStringAsync();
-                    _logger.LogWarning("Kassalapp product search failed with status {StatusCode} for query {Query}: {ErrorBody}", (int)response.StatusCode, query, errorBody);
+                    _logger.LogWarning("Kassalapp product search failed with status {StatusCode}", (int)response.StatusCode);
                     return new List<KassalappProduct>();
                 }
 
@@ -173,15 +171,15 @@ namespace RecipeHub.Api.Services
 
                 if (products.Count == 0 && dataElement.ValueKind == JsonValueKind.Array && dataElement.GetArrayLength() > 0)
                 {
-                    _logger.LogWarning("Kassalapp returned {Count} raw results for {Query} but none could be parsed - the response shape may differ from what's expected", dataElement.GetArrayLength(), query);
+                    _logger.LogWarning("Kassalapp returned {Count} raw results but none could be parsed - the response shape may differ from what's expected", dataElement.GetArrayLength());
                 }
 
                 _cache.Set(cacheKey, products, TimeSpan.FromHours(1));
                 return products;
             }
-            catch (Exception exception)
+            catch (Exception)
             {
-                _logger.LogWarning(exception, "Kassalapp product search failed for query {Query}", query);
+                _logger.LogWarning("Kassalapp product search failed");
                 return new List<KassalappProduct>();
             }
         }
@@ -266,9 +264,9 @@ namespace RecipeHub.Api.Services
                 _cache.Set(cacheKey, isOnlineOnly, TimeSpan.FromHours(24));
                 return isOnlineOnly;
             }
-            catch (Exception exception)
+            catch (Exception)
             {
-                _logger.LogWarning(exception, "Kassalapp nationwide store lookup failed for chain {ChainName}", chainName);
+                _logger.LogWarning("Kassalapp nationwide store lookup failed for chain {ChainName}", chainName);
                 return false;
             }
         }

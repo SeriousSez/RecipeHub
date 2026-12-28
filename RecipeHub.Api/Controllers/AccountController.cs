@@ -184,28 +184,6 @@ namespace RecipeHub.Api.Controllers
             return new OkResult();
         }
 
-        [Authorize(AuthenticationSchemes = "Bearer")]
-        [HttpGet("getpantry")]
-        public async Task<IActionResult> GetPantry(Guid userId)
-        {
-            if (!User.Owns(userId))
-                return Forbid();
-
-            var items = await _userService.GetPantry(userId);
-            return items == null ? NotFound() : Ok(items);
-        }
-
-        [Authorize(AuthenticationSchemes = "Bearer")]
-        [HttpPost("updatepantry")]
-        public async Task<IActionResult> UpdatePantry([FromBody] PantryUpdateViewModel model)
-        {
-            if (model == null || !User.Owns(model.UserId))
-                return Forbid();
-
-            var items = await _userService.UpdatePantry(model);
-            return items == null ? NotFound() : Ok(items);
-        }
-
         [Authorize(AuthenticationSchemes = "Bearer", Roles = "Admin")]
         [HttpPost("backfillsettings")]
         public async Task<IActionResult> BackfillSettings()

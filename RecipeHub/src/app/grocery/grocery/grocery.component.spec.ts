@@ -3,7 +3,8 @@ import { HttpTestingController } from '@angular/common/http/testing';
 import { TranslateService } from '@ngx-translate/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 
-import { GroceryIngredientOffer, GroceryOfferSearchResponse } from 'src/app/shared/models/grocery-offer-search.interface';
+import { optimize, priceState } from '../../shared/deals/basket';
+import { GroceryIngredientOffer as Offer } from '../../shared/models/grocery-offer-search.interface';
 import { GroceryComponent } from './grocery.component';
 
 describe('GroceryComponent', () => {
@@ -48,114 +49,50 @@ describe('GroceryComponent', () => {
     expect(component.ingredients[0].amount).toBe(3);
   });
 
+  it('returns no estimate before a search has run', () => {
+    component.calculate();
+    expect(component.strategies).toBeUndefined();
+  });
+
   it('should create', () => {
     expect(component).toBeTruthy();
   });
 });
 
+// FIX1 cost scenarios now use package checkout and dated evidence.
 describe('GroceryComponent cost estimate', () => {
-  let component: GroceryComponent;
-
-  const createOffer = (overrides: Partial<GroceryIngredientOffer>): GroceryIngredientOffer => ({
-    ingredientName: 'milk',
-    productName: 'Milk 1L',
-    productId: 'product',
-    offerId: 'offer',
-    chainName: 'Chain',
-    storeName: 'Store',
-    storeAddress: 'Address',
-    storeCity: 'City',
-    distanceKm: 1,
-    price: 10,
-    currency: 'DKK',
-    priceKind: 'regular',
-    ...overrides
-  });
-
-  const createResponse = (offers: GroceryIngredientOffer[], unmatchedIngredients: string[] = []): GroceryOfferSearchResponse => ({
-    stores: [],
-    offers,
-    unmatchedIngredients,
-    generatedAtUtc: new Date().toISOString()
-  });
-
-  beforeEach(() => {
-    component = new GroceryComponent(null as any, null as any, null as any, null as any, null as any, null as any, null as any, null as any);
-  });
-
-  it('returns no estimate before a search has run', () => {
-    expect(component.costEstimate).toBeNull();
-    expect(component.hasMixedOfferCurrencies).toBeFalse();
-  });
-
+  const items = ['milk','flour'].map(name=>({name,amount:500,amountType:'Gram',created:'',image:null,description:''}));
+  const milk = {ingredientName:'milk',price:12,productName:'Milk',packageSize:'500 g',chainName:'A',
+    currency:'DKK',priceKind:'regular',productId:'milk'} as Offer;
+  const flour = {...milk,ingredientName:'flour',productId:'flour',price:20};
   it('returns no estimate when the search found no offers', () => {
-    component.nearbyOfferResults = createResponse([], ['milk']);
-
-    expect(component.costEstimate).toBeNull();
+    expect(optimize(items,[]).convenient.checkout).toBeNull();
   });
-
   it('sums one offer per ingredient in a single currency', () => {
-    component.nearbyOfferResults = createResponse([
-      createOffer({ ingredientName: 'milk', offerId: 'milk-1', price: 12 }),
-      createOffer({ ingredientName: 'milk', offerId: 'milk-2', price: 9 }),
-      createOffer({ ingredientName: 'flour', offerId: 'flour-1', price: 20 })
-    ]);
-
-    const estimate = component.costEstimate!;
-
-    expect(estimate.currency).toBe('DKK');
-    expect(estimate.total).toBe(32);
-    expect(estimate.coveredCount).toBe(2);
-    expect(estimate.totalCount).toBe(2);
-    expect(estimate.usesOldPrices).toBeFalse();
+    const b = optimize(items,[milk,{...milk,price:14},flour]).single;
+    expect([b.checkout,b.covered,b.total,b.currency]).toEqual([32,2,2,'DKK']);
   });
-
   it('picks the cheapest offer per ingredient for budget shopping', () => {
-    component.offerShoppingPreference = 'budget';
-    component.nearbyOfferResults = createResponse([
-      createOffer({ ingredientName: 'milk', offerId: 'milk-1', price: 12 }),
-      createOffer({ ingredientName: 'milk', offerId: 'milk-2', price: 9 })
-    ]);
-
-    expect(component.costEstimate!.total).toBe(9);
+    expect(optimize(items,[milk,{...milk,price:9},flour]).multi.checkout).toBe(29);
   });
-
   it('suppresses the estimate when offers use mixed currencies', () => {
-    component.nearbyOfferResults = createResponse([
-      createOffer({ ingredientName: 'milk', offerId: 'milk-1', price: 12, currency: 'DKK' }),
-      createOffer({ ingredientName: 'flour', offerId: 'flour-1', price: 20, currency: 'NOK' })
-    ]);
-
-    expect(component.costEstimate).toBeNull();
-    expect(component.hasMixedOfferCurrencies).toBeTrue();
+    const result = optimize(items,[milk,{...flour,currency:'NOK'}]);
+    expect(result.mixed).toBeTrue();
+    expect(result.single.checkout).toBeNull();
   });
-
   it('reports partial coverage when ingredients are unmatched', () => {
-    component.nearbyOfferResults = createResponse([createOffer({ ingredientName: 'milk', offerId: 'milk-1', price: 12 })], ['flour', 'sugar']);
-
-    const estimate = component.costEstimate!;
-
-    expect(estimate.coveredCount).toBe(1);
-    expect(estimate.totalCount).toBe(3);
+    expect(optimize(items,[milk]).multi.missing).toEqual(['flour']);
   });
-
   it('calculates savings from original prices', () => {
-    component.nearbyOfferResults = createResponse([
-      createOffer({ ingredientName: 'milk', offerId: 'milk-1', price: 8, originalPrice: 12, priceKind: 'campaign' }),
-      createOffer({ ingredientName: 'flour', offerId: 'flour-1', price: 20 })
-    ]);
-
-    const estimate = component.costEstimate!;
-
-    expect(estimate.total).toBe(28);
-    expect(estimate.originalTotal).toBe(32);
-    expect(estimate.savings).toBe(4);
+    const current = {...milk,price:8,originalPrice:12,priceKind:'campaign' as const,
+      priceStatus:'verified' as const, validFrom:'2026-12-27', validTo:'2026-12-31'};
+    const b = optimize(items,[current,flour],[],undefined,2,'2026-12-28').multi;
+    expect(b.checkout).toBe(28);
+    expect(b.campaignSavings).toBe(4);
   });
-
   it('flags estimates that rely on old prices', () => {
-    const oldDate = new Date(Date.now() - 200 * 24 * 60 * 60 * 1000).toISOString();
-    component.nearbyOfferResults = createResponse([createOffer({ ingredientName: 'milk', offerId: 'milk-1', validFrom: oldDate })]);
-
-    expect(component.costEstimate!.usesOldPrices).toBeTrue();
+    const old = {...milk,lastSeen:'2000-01-01'};
+    expect(priceState(old)).toBe('stale');
+    expect(optimize(items,[old]).multi.checkout).toBeNull();
   });
 });

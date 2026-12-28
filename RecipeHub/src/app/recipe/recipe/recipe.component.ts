@@ -363,6 +363,10 @@ export class RecipeComponent implements OnInit {
     this.status = this.userService.isAuthenticated();
     this.getRecipe();
     this.subscription = this.userService.authStatus$.subscribe(status => this.status = status || this.userService.isAuthenticated());
+    this.subscription.add(this.groceryService.changed?.subscribe(() => {
+      const current = this.canonicalRecipe ?? this.recipe;
+      if (current) this.isInGroceries(current);
+    }));
     this.languageSubscription = this.translateService.onLangChange.subscribe(event => {
       if (this.edit) this.getIngredients(event.lang);
       else this.loadTranslation(event.lang);

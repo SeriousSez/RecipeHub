@@ -30,6 +30,9 @@ export class UserService extends BaseService {
   baseUrl: string = '';
 
   // Observable navItem source
+  private expiry?: ReturnType<typeof setTimeout>;
+  private loginAttempt = 0;
+  private requiresLogin = false;
   private _authStatus = new BehaviorSubject<boolean>(false);
   private _adminStatus = new BehaviorSubject<boolean>(false)
   private _identity = new BehaviorSubject<{ userName: string; email: string }>({ userName: '', email: '' });
@@ -50,7 +53,8 @@ export class UserService extends BaseService {
   constructor(private http: HttpClient, private configService: ConfigService, private jwtHelper: JwtHelperService) {
     super();
     // A pre-rotation session cannot identify a user in the new API.
-    if (localStorage.getItem('authToken') && !this.isAuthenticated()) this.logout();
+    if (localStorage.getItem('authToken') && !this.isAuthenticated()) this.logout(true);
+    this.watchExpiry();
     this._authStatus.next(this.isAuthenticated());
     this._adminStatus.next(!!this.isAdmin());
     this._identity.next({ userName: this.getUserName(), email: this.getEmail() });
@@ -62,6 +66,25 @@ export class UserService extends BaseService {
     if (userId && this.isAuthenticated()) {
       this.getSettings(userId).subscribe({ error: () => {} });
     }
+  }
+
+  // Reload the session state in other tabs without reusing any old page model.
+  listenForLoginChanges() {
+    window.addEventListener('storage', event => {
+      if (event.key === 'authToken' || !event.key) window.location.reload();
+    });
+    window.addEventListener('focus', () => this.watchExpiry());
+  }
+
+  private watchExpiry() {
+    clearTimeout(this.expiry);
+    const token = localStorage.getItem('authToken');
+    if (!token) return;
+    if (!this.isAuthenticated()) { this.logout(true); return; }
+    const expires = this.jwtHelper.decodeToken(token).exp * 1000;
+    this.expiry = setTimeout(() => {
+      if (token === localStorage.getItem('authToken')) this.watchExpiry();
+    }, Math.min(2147483647, Math.max(100, expires - Date.now() + 10)));
   }
 
   public isAuthenticated(): boolean {
@@ -95,12 +118,17 @@ export class UserService extends BaseService {
   }
 
   login(credentials: Credentials): Observable<Login> {
+    const attempt = ++this.loginAttempt;
     return this.http.post<Login>(this.baseUrl + '/auth/login', credentials)
       .pipe(map(response => {
+        if (attempt !== this.loginAttempt) throw Error('Login superseded');
         localStorage.setItem('userId', response.id);
         localStorage.setItem('userName', response.userName);
         localStorage.setItem('email', response.email);
         localStorage.setItem('authToken', response.authToken);
+        localStorage.removeItem('recipehub-reauth');
+        this.requiresLogin = false;
+        this.watchExpiry();
         this._identity.next({ userName: response.userName, email: response.email });
 
         this._authStatus.next(this.isAuthenticated());
@@ -179,11 +207,19 @@ export class UserService extends BaseService {
     ));
   }
 
-  logout() {
+  logout(expired = false) {
+    ++this.loginAttempt;
+    clearTimeout(this.expiry);
+    // Free credential space first. A full offline store must never prevent revocation.
+    this.requiresLogin = expired;
     localStorage.removeItem('authToken');
     localStorage.removeItem('userId');
     localStorage.removeItem('userName');
     localStorage.removeItem('email');
+    if (expired) {
+      try { localStorage.setItem('recipehub-reauth', '1'); }
+      catch { /* The in-memory gate still protects this tab. */ }
+    } else localStorage.removeItem('recipehub-reauth');
     this.applySettings({ preferredLanguage: 'English', theme: 'Light', recipesTheme: 'Pretty', myRecipesTheme: 'Pretty' });
     this._authStatus.next(false);
     this._adminStatus.next(false);
@@ -196,6 +232,17 @@ export class UserService extends BaseService {
       userId = '';
 
     return userId;
+  }
+
+  // Only replay a queue with a token for that same immutable account.
+  groceryToken(owner: string): string | null {
+    const token = localStorage.getItem('authToken');
+    return token && this.groceryOwner() === owner ? token : null;
+  }
+
+  groceryOwner(): string | null {
+    if (!localStorage.getItem('authToken')) return this.requiresLogin || localStorage.getItem('recipehub-reauth') ? null : '';
+    return this.isAuthenticated() ? this.getUserId() : null;
   }
 
   getUserName() {

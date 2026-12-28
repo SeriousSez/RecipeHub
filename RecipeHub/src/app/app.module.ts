@@ -1,3 +1,12 @@
+import { DatePipe } from '@angular/common';
+import { RecipeComponent } from './recipe/recipe/recipe.component';
+import { RecipeGeneratePreviewComponent } from './recipe/generate-preview/recipe-generate-preview.component';
+import { RecipeService } from './recipe/services/recipe.service';
+import { IngredientService } from './recipe/services/ingredient.service';
+import { AuthGuard } from './shared/guards/auth.guard';
+import { SafeService } from './shared/utils/safe.service';
+import { FavoriteService } from './shared/services/favorite.service';
+import { UtilityService } from './shared/utils/utility.service';
 import { sessionInterceptor } from './shared/services/session.interceptor';
 import { NgModule } from '@angular/core';
 import { BrowserModule } from '@angular/platform-browser';
@@ -9,19 +18,15 @@ import { AppComponent } from './app.component';
 import { HomeComponent } from './home/home.component';
 import { HeaderComponent } from './header/header.component';
 import { ConfigService } from './shared/utils/config.service';
-import { AccountModule } from './account/account.module';
-import { DashboardModule } from './dashboard/dashboard.module';
 import { UserService } from './shared/services/user.service';
 import { SharedModule } from './shared/modules/shared.module';
 import { LoginComponent } from './login/login.component';
 import { RecipeHubComponent } from './svgs/recipe-hub.component';
 import { RegistrationComponent } from './registration/registration.component';
-import { RecipeModule } from './recipe/recipe.module';
 import { AngularEditorModule } from '@kolkov/angular-editor';
 import { MobileHeaderComponent } from './header/mobile-header/mobile-header.component';
 import { FooterComponent } from './footer/footer.component';
 import { MobileFooterComponent } from './footer/mobile-footer/mobile-footer.component';
-import { GroceryModule } from './grocery/grocery.module';
 import { JwtHelperService } from '@auth0/angular-jwt';
 import { FridgesComponent } from './fridges/fridges.component';
 import { ForgotPasswordComponent } from './forgot-password/forgot-password.component';
@@ -39,6 +44,8 @@ import { GuideComponent } from './guide/guide.component';
 @NgModule({
   declarations: [
     AppComponent,
+    RecipeComponent,
+    RecipeGeneratePreviewComponent,
     HomeComponent,
     HeaderComponent,
     MobileHeaderComponent,
@@ -60,14 +67,12 @@ import { GuideComponent } from './guide/guide.component';
     FormsModule,
     ReactiveFormsModule,
     AppRoutingModule,
-    AccountModule,
-    DashboardModule,
-    RecipeModule,
-    GroceryModule,
     SharedModule,
     AngularEditorModule,
     TranslateModule.forRoot({
       fallbackLang: 'en'
-    })], providers: [{ provide: JwtHelperService, useFactory: () => new JwtHelperService() }, HttpClient, ConfigService, UserService, FridgeService, FoodPlanService, provideHttpClient(withInterceptors([sessionInterceptor]), withInterceptorsFromDi()), provideTranslateHttpLoader({ prefix: './assets/i18n/', suffix: '.json' })]
+    })], providers: [
+    AuthGuard, RecipeService, IngredientService, DatePipe, SafeService, FavoriteService, UtilityService,
+    { provide: JwtHelperService, useFactory: () => new JwtHelperService() }, HttpClient, ConfigService, UserService, FridgeService, FoodPlanService, provideHttpClient(withInterceptors([sessionInterceptor]), withInterceptorsFromDi()), provideTranslateHttpLoader({ prefix: './assets/i18n/', suffix: '.json' })]
 })
 export class AppModule { }

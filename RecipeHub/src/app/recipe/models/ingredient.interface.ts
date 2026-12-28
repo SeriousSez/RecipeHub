@@ -1,6 +1,11 @@
 import { Image } from "./image.interface";
 
 export interface Ingredient {
+    itemId?: string;
+    stamp?: string;
+    snapshotId?: string;
+    lineNumber?: number;
+    occurrences?: { entryId: string; date: string; servings: number }[];
     id?: string;
     recipeIngredientId?: string;
     groupId?: string;

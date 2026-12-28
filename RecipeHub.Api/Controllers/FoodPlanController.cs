@@ -1,4 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.EntityFrameworkCore;
+using RecipeHub.Infrastructure;
 using Microsoft.AspNetCore.Mvc;
 using RecipeHub.ApplicationService.Interfaces;
 using RecipeHub.Api.Services;
@@ -13,14 +15,18 @@ namespace RecipeHub.Api.Controllers
     [ApiController]
     [Route("[controller]")]
     [Authorize(AuthenticationSchemes = "Bearer")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public class FoodPlanController : Controller
     {
         private readonly IFoodPlanService _foodPlanService;
 
         private readonly IRecipeTranslationService _translations;
 
-        public FoodPlanController(IFoodPlanService foodPlanService, IRecipeTranslationService translations)
+        private readonly RecipeHubContext _db;
+
+        public FoodPlanController(IFoodPlanService foodPlanService, IRecipeTranslationService translations, RecipeHubContext db)
         {
+            _db = db;
             _translations = translations;
             _foodPlanService = foodPlanService;
         }
@@ -40,11 +46,17 @@ namespace RecipeHub.Api.Controllers
                 foreach (var entry in entries)
                     if (localized.TryGetValue(entry.RecipeId, out var recipe)) entry.Recipe = recipe;
             }
-            return Ok(entries);
+            var privateMeals = await _db.WeeklyMeals.AsNoTracking().Where(x => x.OwnerId == resolvedUserId
+                && x.PlannedDate >= start.Date && x.PlannedDate <= end.Date).ToListAsync();
+            return Ok(entries.Concat(privateMeals.Select(WeeklyPlanner.Entry))
+                .OrderBy(x => x.OccurrenceDate).ThenBy(x => x.Position));
         }
 
         [HttpPost]
-        public async Task<IActionResult> Create([FromBody] FoodPlanEntryViewModel model)
+        public Task<IActionResult> Create([FromBody] FoodPlanEntryViewModel model) =>
+            Write(() => CreateCore(model));
+
+        private async Task<IActionResult> CreateCore([FromBody] FoodPlanEntryViewModel model)
         {
             if (!IsValid(model, out var validationError)) return BadRequest(validationError);
 
@@ -58,7 +70,10 @@ namespace RecipeHub.Api.Controllers
         }
 
         [HttpPut("{id}")]
-        public async Task<IActionResult> Update(Guid id, [FromBody] FoodPlanEntryViewModel model)
+        public Task<IActionResult> Update(Guid id, [FromBody] FoodPlanEntryViewModel model) =>
+            Write(() => UpdateCore(id, model));
+
+        private async Task<IActionResult> UpdateCore(Guid id, [FromBody] FoodPlanEntryViewModel model)
         {
             if (!IsValid(model, out var validationError)) return BadRequest(validationError);
 
@@ -73,12 +88,32 @@ namespace RecipeHub.Api.Controllers
         }
 
         [HttpDelete("{id}")]
-        public async Task<IActionResult> Delete(Guid id)
+        public Task<IActionResult> Delete(Guid id) =>
+            Write(() => DeleteCore(id));
+
+        private async Task<IActionResult> DeleteCore(Guid id)
         {
             var resolvedUserId = User.AccountId();
             if (resolvedUserId == null) return Unauthorized();
 
+            var meal = await _db.WeeklyMeals.SingleOrDefaultAsync(m => m.OwnerId == resolvedUserId && m.Id == id);
+            if (meal != null)
+            {
+                _db.Remove(meal);
+                await _db.SaveChangesAsync();
+                return Ok();
+            }
             return await _foodPlanService.Delete(resolvedUserId, id) ? Ok() : NotFound();
+        }
+
+        private async Task<IActionResult> Write(Func<Task<IActionResult>> action)
+        {
+            if (!_db.Database.IsRelational()) return await action();
+            await using var tx = await _db.Database.BeginTransactionAsync();
+            if (!await _db.LockOwnerAsync(User.AccountId())) return Unauthorized();
+            var result = await action();
+            await tx.CommitAsync();
+            return result;
         }
 
         private static bool IsValid(FoodPlanEntryViewModel model, out string error)

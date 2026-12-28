@@ -10,6 +10,10 @@ on:
         description: Full master commit SHA approved by the owner after backup and rollback checks
         required: true
         type: string
+      maintenance_only:
+        description: Take API offline for manual database work. No migration or deployment.
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -30,7 +34,46 @@ env:
   WEB_HEALTH_URL: "https://recipes.sezginsahin.dk/"
 
 jobs:
+  maintenance:
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' &&
+      inputs.maintenance_only && inputs.approved_revision == github.sha
+    environment: production
+    runs-on: windows-latest
+    steps:
+      - name: Prepare API maintenance notice
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path ./api-offline-payload | Out-Null
+          Set-Content -Path ./api-offline-payload/app_offline.htm -Encoding utf8 -Value @"
+          <!DOCTYPE html><html lang="en"><title>RecipeHub maintenance</title>
+          <body><h1>RecipeHub maintenance</h1><p>Please try again shortly.</p>
+          <!-- ${{ github.run_id }}-${{ github.run_attempt }} --></body></html>
+          "@
+      - name: Pause API writers using the existing maintenance channel
+        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
+        with:
+          protocol: ftps
+          port: 21
+          security: strict
+          server: ${{ secrets.FTP_SERVER }}
+          username: ${{ secrets.FTP_USERNAME }}
+          password: ${{ secrets.FTP_PASSWORD }}
+          state-name: .ftp-maintenance-state.json
+          local-dir: ./api-offline-payload/
+          server-dir: /recipes.api/
+          dangerous-clean-slate: false
+      - name: Confirm the maintenance response before manual work
+        shell: pwsh
+        run: |
+          Start-Sleep -Seconds 15
+          $response = Invoke-WebRequest $env:API_HEALTH_URL -TimeoutSec 20 -MaximumRedirection 0 -SkipHttpErrorCheck
+          if ($response.StatusCode -ne 503 -or $response.Content -notlike '*<!-- ${{ github.run_id }}-${{ github.run_attempt }} -->*') {
+            throw 'Unconfirmed maintenance. Stop before changing the database.'
+          }
+
   detect-changes:
+    if: ${{ !inputs.maintenance_only }}
     runs-on: ubuntu-latest
     outputs:
       api: ${{ steps.changes.outputs.api }}
@@ -163,7 +206,7 @@ jobs:
     needs: [detect-changes, build-api, build-web]
     if: >-
       github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' &&
-      inputs.approved_revision == github.sha &&
+      !inputs.maintenance_only && inputs.approved_revision == github.sha &&
       needs.build-web.result == 'success' && needs.build-api.result == 'success'
 
     steps:
@@ -213,6 +256,14 @@ jobs:
           if ([string]::IsNullOrWhiteSpace($databaseName) -or [string]::IsNullOrWhiteSpace($serverName)) {
             throw "MYSQL_CONNECTION_STRING must include Server and Database values."
           }
+          $connection = [System.Data.Common.DbConnectionStringBuilder]::new()
+          $connection.set_ConnectionString($env:MYSQL_CONNECTION_STRING)
+          $port = if ($connection.ContainsKey('Port')) { [int]$connection['Port'] } else { 3306 }
+          $target = "$($connection['Server']):$port/$($connection['Database'])"
+          $fingerprint = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($target)))
+          if ($fingerprint -ne '800615a82bf0ec1a4e4417832cd5502fc7ee23f03eee0cf30de21b5be4a328b8') {
+            throw "Unexpected production database target."
+          }
 
           if ([string]::IsNullOrWhiteSpace($env:OPENAI_API_KEY)) {
             Write-Warning "OPENAI_API_KEY is missing. RecipeHub will only have saved translations and local fallbacks."
@@ -247,6 +298,13 @@ jobs:
               OpenAIModel = if ($env:RECIPE_TRANSLATION_MODEL) { $env:RECIPE_TRANSLATION_MODEL } else { "gpt-6-luna" }
               RateLimitPerMinute = 30
               TimeoutSeconds = 120
+            }
+            GrocerySync = @{ Enabled = $true }
+            # UTC attempt ceilings shared by all API workers. Missing or zero limits deny transport.
+            ProviderBudgets = @{
+              ShelfAtlas = @{ PerMinute = 20; Daily = 32; Monthly = 100 }
+              Madpris = @{ PerMinute = 24; Daily = 60; Monthly = 600 }
+              Photon = @{ PerMinute = 3; Daily = 12; Monthly = 90 }
             }
             ShelfAtlas = @{
               ApiKey = $env:SHELFATLAS_API_KEY
@@ -559,7 +617,7 @@ jobs:
             }
             return $response
           }
-          foreach ($route in '/dashboard/getusers','/account/getsettings','/foodplan') {
+          foreach ($route in '/dashboard/getusers','/account/getsettings','/foodplan','/grocery/list','/grocery/preferences') {
             $challenge = Invoke-WebRequest "$api$route" -Headers @{ Origin = $origin } -TimeoutSec 20 -MaximumRedirection 0 -SkipHttpErrorCheck
             if ($challenge.StatusCode -ne 401 -or $challenge.Headers['Access-Control-Allow-Origin'] -notcontains $origin) {
               throw "Expected a bearer challenge with CORS on $route."
@@ -608,7 +666,7 @@ jobs:
     needs: [detect-changes, build-web, deploy-api]
     if: >-
       github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' &&
-      inputs.approved_revision == github.sha &&
+      !inputs.maintenance_only && inputs.approved_revision == github.sha &&
       needs.build-web.result == 'success' && needs.deploy-api.result == 'success'
 
     steps:

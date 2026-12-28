@@ -1,8 +1,10 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpHeaders, HttpResponse } from '@angular/common/http';
 import { of } from 'rxjs';
 import { ConfigService } from '../shared/utils/config.service';
 import { PantryItem } from './pantry-item.interface';
 import { PantryService } from './pantry.service';
+
+const response = (body: any[]) => of(new HttpResponse({ body, headers: new HttpHeaders({ ETag: '"pantry-version"' }) }));
 
 describe('PantryService', () => {
     let http: jasmine.SpyObj<HttpClient>;
@@ -32,8 +34,8 @@ describe('PantryService', () => {
 
     it('never sends a shared browser cache to an empty account pantry', () => {
         localStorage.setItem('recipehub-pantry-ingredients', 'Old pantry');
-        http.get.and.returnValue(of([]));
-        http.post.and.returnValue(of([{ name: 'Milk' }]));
+        http.get.and.returnValue(response([]));
+        http.post.and.returnValue(response([{ name: 'Milk' }]));
         service.addItems([{ name: 'Milk', amount: 1, amountType: 'Liter' }], 'new').subscribe();
         expect((http.post.calls.mostRecent().args[1] as any).items.length).toBe(1);
         expect(localStorage.getItem('recipehub-pantry-ingredients')).toBe('Old pantry');
@@ -41,14 +43,15 @@ describe('PantryService', () => {
     });
 
     it('merges authenticated additions with account pantry items before updating', () => {
-        http.get.and.returnValue(of([
+        http.get.and.returnValue(response([
             { id: 'flour-id', name: 'Flour', amount: 1, amountType: 'Kilogram', expirationDate: null }
         ]));
-        http.post.and.returnValue(of([]));
+        http.post.and.returnValue(response([]));
 
         service.addItems([{ name: 'Eggs', amount: 6, amountType: 'Piece' }], 'user-id').subscribe();
 
         const update = http.post.calls.mostRecent();
+        expect((update.args[2]!.headers as HttpHeaders).get('If-Match')).toBe('"pantry-version"');
         expect(update.args[0]).toBe('/api/account/updatepantry');
         const updateBody = update.args[1] as { items: PantryItem[] };
         expect(updateBody.items.map(item => item.name)).toEqual(['Eggs', 'Flour']);
@@ -79,11 +82,25 @@ describe('PantryService', () => {
         expect(localStorage.getItem('recipehub-pantry-ingredients')).toBe('Flour');
     });
 
+    it('respects account stock, dates, unknown quantities and units across additions and consumption', () => {
+        const lot = (id: string, amount: number | null, expirationDate: string | null = null, amountType = 'Gram') =>
+            ({ id, name: 'Rice', amount, amountType, expirationDate });
+        const stock = [lot('unknown', null), lot('old', 1, '2000-01-01'), lot('other', 3, null, 'Cup'),
+            lot('loose', 20), lot('dated', 12, '2099-01-01')];
+        http.get.and.returnValue(response(stock));
+        http.post.and.returnValue(response([]));
+        const amounts = () => (http.post.calls.mostRecent().args[1] as {items: PantryItem[]}).items.map(i => i.amount);
+        service.addItems([lot('a', 5)], 'user-id').subscribe();
+        expect(amounts()).toEqual([null, 1, 3, 25, 12]);
+        service.consumeItems([lot('b', 15)], 'user-id').subscribe();
+        expect(amounts()).toEqual([null, 1, 3, 22]);
+    });
+
     it('consumes authenticated pantry items before updating the account pantry', () => {
-        http.get.and.returnValue(of([
+        http.get.and.returnValue(response([
             { id: 'rice-id', name: 'Rice', amount: 1, amountType: 'Kilogram', expirationDate: null }
         ]));
-        http.post.and.returnValue(of([]));
+        http.post.and.returnValue(response([]));
 
         service.consumeItems([{ name: 'Rice', amount: 250, amountType: 'Gram' }], 'user-id').subscribe();
 

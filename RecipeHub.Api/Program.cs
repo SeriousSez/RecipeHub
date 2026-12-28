@@ -78,7 +78,7 @@ namespace RecipeHub
             }
         }
 
-        private static void CheckDatabase(IHost host)
+        public static void CheckDatabase(IHost host)
         {
             using var scope = host.Services.CreateScope();
             var services = scope.ServiceProvider;
@@ -90,7 +90,13 @@ namespace RecipeHub
                 return;
             }
 
-            if (development) context.Database.Migrate();
+            if (development)
+            {
+                if (context.Database.GetPendingMigrations().Any(m =>
+                    string.CompareOrdinal(m, Infrastructure.Migrations.AddShoppingSync.MigrationId) >= 0))
+                    throw new InvalidOperationException("Apply the reviewed shopping migrations explicitly.");
+                context.Database.Migrate();
+            }
             else if (context.Database.GetPendingMigrations().Any())
                 throw new InvalidOperationException("Pending migrations require a separately approved database release.");
         }

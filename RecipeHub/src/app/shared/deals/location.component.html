@@ -1,0 +1,79 @@
+<section class="deal-location">
+    <button type="button" class="location-trigger" (click)="location.open = !location.open" [attr.aria-expanded]="location.open">
+        <i class="fas fa-map-marker-alt" aria-hidden="true"></i>
+        <span>{{ location.place?.label || ('deal.location' | translate) }} · {{ location.radiusKm }} km</span>
+        <i class="fas" [class.fa-chevron-down]="!location.open" [class.fa-chevron-up]="location.open" aria-hidden="true"></i>
+    </button>
+    @if (location.open) {
+        <div class="location-body">
+            @if (location.authenticated) {
+            <label>{{ 'deal.query' | translate }}</label>
+            <div class="lookup">
+                <select [(ngModel)]="country" aria-label="Country" (ngModelChange)="places=[]">
+                    @for (c of ['DK','SE','NO','EE','TR']; track c) { <option>{{ c }}</option> }
+                </select>
+                <input [(ngModel)]="query" maxlength="140" [attr.aria-label]="'deal.query'|translate"
+                    (keydown.enter)="lookup(); $event.preventDefault()" placeholder="5000, Odense…" (ngModelChange)="places=[]">
+                <button class="btn btn-brand-alt" type="button" [disabled]="busy || query.trim().length < 2" (click)="lookup()">{{ 'deal.lookup' | translate }}</button>
+                <button class="btn btn-outline-brand" type="button" [disabled]="busy" (click)="gps()">{{ 'deal.gps' | translate }}</button>
+            </div>
+            <small>{{ 'deal.geocode' | translate }} <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap</a></small>
+            @for (place of places; track $index) {
+                <button type="button" class="place btn btn-outline-brand" (click)="location.select(place)">{{ place.label }}</button>
+            }
+            } @else {
+                <small>{{ 'sync.login'|translate }}</small>
+                <button class="btn btn-outline-brand" type="button" [disabled]="busy" (click)="gps()">{{ 'deal.gps' | translate }}</button>
+            }
+            <div class="actions">
+                <label>{{ 'grocery.radiusLabel' | translate }}
+                    <select [(ngModel)]="location.radiusKm" (ngModelChange)="location.reset()">
+                        @for (n of [1,2,5,10,15,25,50]; track n) { <option [ngValue]="n">{{ n }} km</option> }
+                    </select>
+                </label>
+                @for (key of costs; track key) {
+                    <label>{{ ('deal.' + key) | translate }}
+                        <input type="number" min="0" max="10000" step=".5" [(ngModel)]="location.options[key]"
+                            (ngModelChange)="location.reset()" style="width:6rem">
+                    </label>
+                }
+                @if (location.saved) {
+                    <button class="btn btn-outline-brand" type="button" (click)="location.restore()">{{ 'deal.restore' | translate }} · {{ location.saved.label }}</button>
+                }
+            </div>
+            <details>
+                <summary>{{ 'deal.chains' | translate }}</summary>
+                <div class="chains">
+                    @for (chain of chains; track chain) {
+                        <div>
+                            <strong>{{ chain }}</strong>
+                            <select [attr.aria-label]="chain" [ngModel]="state(chain)" (ngModelChange)="update(chain, $event, member(chain))">
+                                <option value="">{{ 'deal.include' | translate }}</option>
+                                <option value="prefer">{{ 'deal.prefer' | translate }}</option>
+                                <option value="exclude">{{ 'deal.exclude' | translate }}</option>
+                            </select>
+                            <label><input type="checkbox" [ngModel]="member(chain)" (ngModelChange)="update(chain, state(chain), $event)"> {{ 'deal.member' | translate }}</label>
+                        </div>
+                    }
+                </div>
+            </details>
+            <small>{{ 'deal.temporary' | translate }}</small>
+            @if (location.authenticated) {
+                <div class="actions">
+                    <button class="btn btn-brand-alt" type="button" [disabled]="!location.place || busy || location.loading" (click)="save()">{{ 'deal.save' | translate }}</button>
+                    @for (key of costs; track key) {
+                    <label>{{ ('deal.' + key) | translate }}
+                        <input type="number" min="0" max="10000" step=".5" [(ngModel)]="location.options[key]"
+                            (ngModelChange)="location.reset()" style="width:6rem">
+                    </label>
+                }
+                @if (location.saved) {
+                        <button class="btn btn-outline-secondary" type="button" [disabled]="busy" (click)="save(true)">{{ 'deal.forget' | translate }}</button>
+                    }
+                </div>
+            }
+            @if (busy || location.loading) { <i class="fas fa-spinner fa-spin" aria-hidden="true"></i> }
+            @if (location.notice) { <p role="status">{{ ('deal.' + location.notice) | translate }}</p> }
+        </div>
+    }
+</section>

@@ -63,10 +63,22 @@ namespace RecipeHub.Infrastructure.Repositories
             await _context.SaveChangesAsync();
         }
 
-        public async Task CreateSettings(UserSettings settings)
+        public async Task<UserSettings> CreateSettings(UserSettings settings)
         {
+            // Login, a second device and the first pantry transfer can all discover
+            // missing settings. Use the same owner lock and recheck after acquiring it.
+            await using var tx = _context.Database.IsRelational() && _context.Database.CurrentTransaction == null
+                ? await _context.Database.BeginTransactionAsync() : null;
+            if (_context.Database.IsRelational())
+            {
+                await _context.LockOwnerAsync(settings.UserId);
+                var existing = await _context.UserSettings.FirstOrDefaultAsync(s => s.UserId == settings.UserId);
+                if (existing != null) return existing;
+            }
             await _context.UserSettings.AddAsync(settings);
             await _context.SaveChangesAsync();
+            if (tx != null) await tx.CommitAsync();
+            return settings;
         }
 
         public async Task Update(User user)
@@ -77,7 +89,8 @@ namespace RecipeHub.Infrastructure.Repositories
 
         public async Task UpdateSettings(UserSettings settings)
         {
-            _context.UserSettings.Update(settings);
+            // Settings are tracked. Marking the whole graph modified could overwrite
+            // a newer pantry document when saving a theme or language change.
             await _context.SaveChangesAsync();
         }
 

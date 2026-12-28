@@ -1199,6 +1199,96 @@ namespace RecipeHub.Infrastructure.Migrations
 
                     b.Navigation("RecipeIngredients");
                 });
+
+            modelBuilder.Entity("RecipeHub.Domain.Entities.Plan.WeeklyMeal", b =>
+                {
+                    b.Property<Guid>("Id").ValueGeneratedOnAdd().HasColumnType("char(36)");
+                    b.Property<string>("OwnerId").IsRequired().HasColumnType("varchar(255)");
+                    b.Property<DateTime>("PlannedDate").HasColumnType("datetime(6)");
+                    b.Property<string>("MealSlot").IsRequired().HasMaxLength(16).HasColumnType("varchar(16)");
+                    b.Property<string>("Document").IsRequired().HasColumnType("longtext");
+                    b.HasKey("Id");
+                    b.HasIndex("OwnerId", "PlannedDate", "MealSlot").IsUnique();
+                    b.ToTable("WeeklyMeals");
+                    b.HasOne("RecipeHub.Domain.Entities.User", null).WithMany()
+                        .HasForeignKey("OwnerId").OnDelete(DeleteBehavior.Cascade).IsRequired();
+                });
+
+            modelBuilder.Entity("RecipeHub.Domain.Entities.Grocery.ShoppingPreference", b =>
+                {
+                    b.Property<string>("OwnerId").HasColumnType("varchar(255)");
+                    b.Property<string>("Document").IsRequired().HasColumnType("text");
+                    b.HasKey("OwnerId");
+                    b.ToTable("ShoppingPreferences");
+                    b.HasOne("RecipeHub.Domain.Entities.User", null).WithOne()
+                        .HasForeignKey("RecipeHub.Domain.Entities.Grocery.ShoppingPreference", "OwnerId")
+                        .OnDelete(DeleteBehavior.Cascade).IsRequired();
+                });
+            modelBuilder.Entity("RecipeHub.Domain.Entities.Grocery.ShoppingList", b =>
+                {
+                    b.Property<Guid>("Id").ValueGeneratedOnAdd().HasColumnType("char(36)");
+                    b.Property<string>("OwnerId").IsRequired().HasColumnType("varchar(255)");
+                    b.Property<long>("Version").IsConcurrencyToken().HasColumnType("bigint");
+                    b.Property<DateTime>("CreatedUtc").HasColumnType("datetime(6)");
+                    b.Property<DateTime>("ModifiedUtc").HasColumnType("datetime(6)");
+                    b.HasKey("Id");
+                    b.HasIndex("OwnerId").IsUnique();
+                    b.ToTable("ShoppingLists");
+                    b.HasOne("RecipeHub.Domain.Entities.User", null).WithOne()
+                        .HasForeignKey("RecipeHub.Domain.Entities.Grocery.ShoppingList", "OwnerId")
+                        .OnDelete(DeleteBehavior.Cascade).IsRequired();
+                });
+
+            modelBuilder.Entity("RecipeHub.Domain.Entities.Grocery.ShoppingContribution", b =>
+                {
+                    b.Property<Guid>("ListId").HasColumnType("char(36)");
+                    b.Property<Guid>("ItemId").HasColumnType("char(36)");
+                    b.Property<Guid?>("IngredientId").HasColumnType("char(36)");
+                    b.Property<string>("Name").IsRequired().HasMaxLength(200).HasColumnType("varchar(200)");
+                    b.Property<decimal>("Amount").HasPrecision(28, 12).HasColumnType("decimal(28,12)");
+                    b.Property<string>("AmountType").IsRequired().HasMaxLength(48).HasColumnType("varchar(48)");
+                    b.Property<string>("Source").IsRequired().HasMaxLength(16).HasColumnType("varchar(16)");
+                    b.Property<string>("SourceWeek").HasColumnType("char(10)");
+                    b.Property<Guid?>("SourceRecipeId").HasColumnType("char(36)");
+                    b.Property<Guid?>("RecipeIngredientId").HasColumnType("char(36)");
+                    b.Property<string>("SourceRecipeTitle").HasMaxLength(300).HasColumnType("varchar(300)");
+                    b.Property<string>("SourceRecipeCreator").HasMaxLength(256).HasColumnType("varchar(256)");
+                    b.Property<string>("Occurrences").HasColumnType("text");
+                    b.Property<string>("Category").HasMaxLength(100).HasColumnType("varchar(100)");
+                    b.Property<string>("Description").HasColumnType("text");
+                    b.Property<DateTime?>("OriginalCreated").HasColumnType("datetime(6)");
+                    b.Property<Guid?>("SnapshotId").HasColumnType("char(36)");
+                    b.Property<int?>("LineNumber").HasColumnType("int");
+                    b.Property<Guid>("Stamp").HasColumnType("char(36)");
+                    b.Property<DateTime>("CreatedUtc").HasColumnType("datetime(6)");
+                    b.Property<DateTime>("ModifiedUtc").HasColumnType("datetime(6)");
+                    b.Property<DateTime?>("DeletedUtc").HasColumnType("datetime(6)");
+                    b.HasKey("ListId", "ItemId");
+                    b.HasIndex("ListId", "DeletedUtc");
+                    b.HasIndex("ListId", "SnapshotId", "LineNumber").IsUnique();
+                    b.ToTable("ShoppingContributions");
+                    b.HasOne("RecipeHub.Domain.Entities.Grocery.ShoppingList", null).WithMany()
+                        .HasForeignKey("ListId").OnDelete(DeleteBehavior.Cascade).IsRequired();
+                });
+
+            modelBuilder.Entity("RecipeHub.Domain.Entities.Grocery.ShoppingOperation", b =>
+                {
+                    b.Property<Guid>("ListId").HasColumnType("char(36)");
+                    b.Property<Guid>("OperationId").HasColumnType("char(36)");
+                    b.Property<string>("Kind").IsRequired().HasMaxLength(16).HasColumnType("varchar(16)");
+                    b.Property<string>("RequestHash").IsRequired().HasColumnType("char(64)");
+                    b.Property<long>("Version").HasColumnType("bigint");
+                    b.Property<Guid?>("SnapshotId").HasColumnType("char(36)");
+                    b.Property<string>("Digest").HasColumnType("char(64)");
+                    b.Property<string>("AcceptedLines").HasColumnType("text");
+                    b.Property<DateTime>("CreatedUtc").HasColumnType("datetime(6)");
+                    b.HasKey("ListId", "OperationId");
+                    b.HasIndex("ListId", "Digest").IsUnique();
+                    b.HasIndex("ListId", "SnapshotId").IsUnique();
+                    b.ToTable("ShoppingOperations");
+                    b.HasOne("RecipeHub.Domain.Entities.Grocery.ShoppingList", null).WithMany()
+                        .HasForeignKey("ListId").OnDelete(DeleteBehavior.Cascade).IsRequired();
+                });
 #pragma warning restore 612, 618
         }
     }

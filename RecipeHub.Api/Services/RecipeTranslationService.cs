@@ -503,7 +503,8 @@ namespace RecipeHub.Api.Services
             var missingNames = distinctNames.Where(name => !savedTranslations.ContainsKey(name)).ToList();
             if (missingNames.Count == 0) return savedTranslations;
 
-            var apiKey = GetApiKey();
+            // Public catalogue searches may use local vocabulary, never paid translation.
+            var apiKey = _httpContext?.HttpContext?.Request.Path.StartsWithSegments("/grocery") == true ? null : GetApiKey();
             if (string.IsNullOrWhiteSpace(apiKey))
             {
                 foreach (var missing in missingNames) savedTranslations[missing] = GetCommonIngredientTranslation(missing, language);

@@ -397,15 +397,18 @@
     color: #166534;
 }
 
-.grocery-edit-name {
-    min-width: 13rem;
+.grocery-edit-fields {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: .5rem;
+    contain: inline-size;
 }
 
 .grocery-edit-amount {
     display: grid;
-    grid-template-columns: minmax(5rem, .65fr) minmax(8rem, 1fr);
+    grid-template-columns: minmax(0, .7fr) minmax(0, 1fr);
     gap: .4rem;
-    min-width: 14rem;
+    min-width: 0;
 }
 
 .grocery-edit-amount .form-control {
@@ -569,6 +572,36 @@
     }
 }
 
+.shopping-controls {
+    display:flex;
+    flex-wrap:wrap;
+    gap:.75rem;
+    align-items:end;
+}
+.shopping-controls label {
+    display:grid;
+    gap:.2rem;
+    font-weight:600;
+    font-size:.84rem;
+    margin:0;
+    min-width:0;
+}
+.shopping-controls label:nth-child(2) { flex:1 1 11rem; }
+.shopping-controls input, .shopping-controls select {
+    min-width:0;
+    padding:.45rem;
+    font-size:1rem;
+    min-height:40px;
+    background:transparent;
+    color:inherit;
+    border:1px solid rgba(100,116,139,.4);
+    border-radius:7px;
+}
+.shopping-controls button { min-height:40px; }
+.shopping-tools { container-type:inline-size; }
+@container (max-width:550px) {
+    .shopping-controls button { flex:1 1 auto; }
+}
 .grocery-offers-panel {
     margin-bottom: 1.5rem;
     padding: 1.25rem;
@@ -857,6 +890,7 @@
 .grocery-offer-labels {
     display: flex;
     gap: .35rem;
+    flex-wrap: wrap;
 }
 
 .grocery-offer-kind,
@@ -1020,6 +1054,23 @@
     .grocery-offer-refine,
     .grocery-unmatched-item {
         width: 100%;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 40px 40px;
+        align-items:center;
+    }
+
+    .grocery-unmatched-item {
+        grid-template-columns: minmax(0, 1fr) 40px;
+    }
+
+    .grocery-offer-refine > span, .grocery-unmatched-item > span {
+        grid-column:1/-1;
+        overflow-wrap:anywhere;
+    }
+
+    .grocery-offer-refine .btn, .grocery-unmatched-item .btn {
+        min-width:0;
+        width:40px;
     }
 
     .grocery-offer-refine app-taxonomy-select,
@@ -1143,6 +1194,20 @@
     }
 }
 @media (max-width: 640px) {
+    .grocery-stats {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: .5rem;
+    }
+    .stat-card { min-height: 0; padding: .6rem; }
+    .stat-card:last-child { display: none; }
+    .stat-label { margin-top: .2rem; }
+    .grocery-card:has(.editing) { overflow: visible; }
+    .grocery-table:has(.editing) .selection-column { width: 2rem; }
+    .grocery-table:has(.editing) .grocery-row-action { width: 2.5rem; }
+    .editing .grocery-edit-fields { grid-template-columns: minmax(0, 1fr); }
+    .editing input, .editing app-taxonomy-select { min-width: 0; width: 100%; }
+    .editing .grocery-row-action button { height: 2.75rem; }
+    .grocery-recipe-group-title { flex-wrap: wrap; }
     .grocery-card-header {
         flex-direction: column;
         align-items: stretch;
@@ -1150,7 +1215,8 @@
     .grocery-list-actions {
         justify-content: flex-start;
     }
-    .grocery-table tr.clickable > td:nth-child(4),
+    .grocery-table tr.clickable:not(.editing) > td:nth-child(4),
+    .grocery-table tr.editing > td:nth-child(3),
     .grocery-table thead th:nth-child(4) {
         display: none;
     }
@@ -1165,3 +1231,25 @@
         white-space: normal;
     }
 }
+
+.sync-strip, .review-line {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: .6rem;
+    padding: .65rem 0;
+}
+.sync-strip { margin: -.75rem 0 .75rem; font-size: .9rem; }
+.sync-state { font-weight: 650; color: #197055; }
+.problem .sync-state, .overlap strong { color: #985007; }
+.sync-refresh { margin-left: auto; }
+.legacy-review h2, .conflict h2 { font-size: 1.15rem; }
+.legacy-review h3 { font-size: 1rem; font-weight: 700; }
+.legacy-review button, .conflict button { margin: .5rem .5rem .25rem 0; white-space: normal; }
+.legacy-review label, .review-line strong, .review-line small { display: block; }
+.legacy-review, .conflict { overflow-wrap: anywhere; }
+.preview-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); gap: 1rem; }
+.review-line { justify-content: space-between; border-top: 1px solid #dfe5e2; }
+.review-line select { border: 1px solid #abb8b4; padding: .45rem; border-radius: .4rem; }
+.review-line small { color: #53655d; }
+.migration-state { margin: .75rem 0 0; font-weight: 600; }

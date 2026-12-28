@@ -4,7 +4,6 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Logging;
 using RecipeHub.Api.Services;
-using RecipeHub.ApplicationService.Interfaces;
 using RecipeHub.Domain.Models;
 using System;
 using RecipeHub.Infrastructure;
@@ -19,19 +18,30 @@ namespace RecipeHub.Api.Controllers
     public class GroceryController : Controller
     {
         private readonly ILogger<GroceryController> _logger;
-        private readonly IGroceryService _groceryService;
         private readonly IGroceryOfferService _groceryOfferService;
         private readonly RecipeHubContext _context;
 
-        public GroceryController(ILogger<GroceryController> logger, IGroceryService groceryService, IGroceryOfferService groceryOfferService, RecipeHubContext context)
+        public GroceryController(ILogger<GroceryController> logger, IGroceryOfferService groceryOfferService, RecipeHubContext context)
         {
             _logger = logger;
-            _groceryService = groceryService;
             _groceryOfferService = groceryOfferService;
             _context = context;
         }
 
-        [HttpPost("categoryfeedback")]
+        // Retire the broken legacy persistence paths without touching the old tables.
+        [HttpGet("getgrocerylists")]
+        public IActionResult RetiredList(string userId)
+        {
+            var owner = User.AccountId();
+            if (string.IsNullOrEmpty(owner) || owner != userId) return Forbid("Bearer");
+            return StatusCode(410);
+        }
+
+        [HttpPost("createplan"), HttpPost("creategrocerylist")]
+        public IActionResult RetiredWrite([FromBody] GroceryListViewModel model) =>
+            model != null && !User.Owns(model.UserId) ? Forbid("Bearer") : StatusCode(410);
+
+        [HttpPost("categoryfeedback"), EnableRateLimiting("GroceryOffers"), RequestSizeLimit(4096)]
         public async Task<IActionResult> SaveCategoryFeedback([FromBody] GroceryCategoryFeedbackViewModel model)
         {
             if (model == null || (model.Rating != -1 && model.Rating != 1) || string.IsNullOrWhiteSpace(model.IngredientName) || string.IsNullOrWhiteSpace(model.Category) ||
@@ -72,9 +82,14 @@ namespace RecipeHub.Api.Controllers
         [AllowAnonymous]
         [EnableRateLimiting("GroceryOffers")]
         [HttpPost("nearbyoffers")]
+        [RequestSizeLimit(100000)]
+        [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
         public async Task<IActionResult> FindNearbyOffers([FromBody] GroceryOfferSearchViewModel model)
         {
-            if (model?.IngredientNames == null || model.IngredientNames.Count == 0 || model.IngredientNames.Count > 50 ||
+            if (!ModelState.IsValid || model?.IngredientNames == null || model.IngredientNames.Count == 0 || model.IngredientNames.Count > 50 ||
+                new[] { model.PreferredChains, model.ExcludedChains, model.Avoid }.Any(list =>
+                    list == null || list.Count > 30 || list.Any(x => string.IsNullOrWhiteSpace(x) || x.Length > 60)) ||
+                !double.IsFinite(model.Latitude) || !double.IsFinite(model.Longitude) || !double.IsFinite(model.RadiusKm) ||
                 model.IngredientNames.Any(name => string.IsNullOrWhiteSpace(name) || name.Length > 100) ||
                 model.Latitude < -90 || model.Latitude > 90 || model.Longitude < -180 || model.Longitude > 180 ||
                 model.RadiusKm <= 0 || model.RadiusKm > 50)
@@ -82,6 +97,8 @@ namespace RecipeHub.Api.Controllers
                 return BadRequest(new { code = "invalid_request" });
             }
 
+            // Refining a category re-ranks the same underlying catalogue data.
+            model.ForceRefresh = false;
             if (!_groceryOfferService.IsConfigured(model))
             {
                 return StatusCode(503, new { code = "grocery_provider_not_configured" });
@@ -96,54 +113,16 @@ namespace RecipeHub.Api.Controllers
                 _logger.LogWarning("Grocery offer search failed with upstream status {StatusCode}", exception.StatusCode);
                 return StatusCode(503, new { code = exception.StatusCode == 429 ? "grocery_provider_rate_limited" : "grocery_provider_unavailable" });
             }
+            catch (OperationCanceledException) when (HttpContext.RequestAborted.IsCancellationRequested)
+            {
+                return StatusCode(499);
+            }
             catch (Exception exception)
             {
-                _logger.LogError(exception, "Grocery offer search failed");
+                _logger.LogError("Grocery offer search failed ({Type})", exception.GetType().Name);
                 return StatusCode(503, new { code = "grocery_provider_unavailable" });
             }
         }
 
-        [HttpPost("createplan")]
-        public async Task<IActionResult> CreatePlan([FromBody] GroceryListViewModel model)
-        {
-            if (!ModelState.IsValid)
-            {
-                return BadRequest(ModelState);
-            }
-
-            if (model == null || !User.Owns(model.UserId)) return Forbid("Bearer");
-            await _groceryService.Create(model.UserId);
-
-            return new OkResult();
-        }
-
-        [HttpPost("creategrocerylist")]
-        public async Task<IActionResult> CreateGroceryList([FromBody] GroceryListViewModel model)
-        {
-            if (!ModelState.IsValid)
-            {
-                return BadRequest(ModelState);
-            }
-
-            if (model == null || !User.Owns(model.UserId)) return Forbid("Bearer");
-            await _groceryService.Create(model.UserId);
-
-            return new OkResult();
-        }
-
-        [HttpGet("getgrocerylists")]
-        public async Task<IActionResult> GetGroceryLists(string userId)
-        {
-            if (!User.AccountId().Equals(userId, StringComparison.Ordinal)) return Forbid("Bearer");
-            var groceryList = await _groceryService.GetGroceryList(userId);
-            if (groceryList == null)
-            {
-                _logger.LogError("Failed to fetch GroceryList!");
-                return new NotFoundObjectResult("Failed to fetch GroceryList!");
-            }
-
-            _logger.LogTrace("GroceryList fetched! GroceryList: {@GroceryList}", groceryList);
-            return new OkObjectResult(groceryList);
-        }
     }
 }

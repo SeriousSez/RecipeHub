@@ -12,13 +12,13 @@
         {{ 'grocery.addRecipe' | translate }}
       </button>
       <button class="btn btn-brand-secondary" type="button" (click)="openAddIngredient()">{{ 'grocery.addIngredient' | translate }}</button>
-      <button class="btn btn-brand-secondary" data-guide-target="grocery-offers" type="button" [disabled]="!hasIngredients || searchingNearbyOffers" (click)="findNearbyOffers()">
+      <button class="btn btn-brand-secondary" data-guide-target="grocery-offers" type="button" [disabled]="shopping.loading || searchingNearbyOffers" (click)="findNearbyOffers()">
         <i class="fas" [ngClass]="searchingNearbyOffers ? 'fa-spinner fa-spin' : 'fa-store'" aria-hidden="true"></i>
         {{ (searchingNearbyOffers ? 'grocery.searchingNearbyOffers' : 'grocery.findNearbyOffers') | translate }}
       </button>
     </div>
 
-    <div *ngIf="!groceryService.storageError && !groceryService.legacyAvailable && (hasIngredients || (!labelsFailed && !recipesFailed && !loadingRecipes && !translatingLocalIngredients))" class="grocery-stats">
+    <div *ngIf="groceryService.known && !groceryService.storageError && !groceryService.legacyAvailable && (hasIngredients || (!labelsFailed && !recipesFailed && !loadingRecipes && !translatingLocalIngredients))" class="grocery-stats">
       <div class="stat-card">
         <span class="stat-value">{{ ingredientCount }}</span>
         <span class="stat-label">{{ 'grocery.statIngredients' | translate }}</span>
@@ -34,16 +34,104 @@
     </div>
   </section>
 
+  @if (groceryService.loginRequired) {
+    <a class="alert alert-warning d-block" routerLink="/login">{{ 'sync.login' | translate }}</a>
+  }
   @if (groceryService.storageError) {
     <div class="alert alert-danger" role="alert">
       {{ 'reliability.storageFailed' | translate }}
       <button type="button" class="btn btn-outline-secondary" (click)="reloadList()">{{ 'reliability.retry' | translate }}</button>
     </div>
-  } @else if (groceryService.legacyAvailable) {
-    <div class="alert alert-info" role="status">
-      {{ 'reliability.legacy' | translate }}
-      <button type="button" class="btn btn-outline-secondary" (click)="claimLegacyList()">{{ 'reliability.claim' | translate }}</button>
+  }
+  @if (groceryService.sync; as sync) {
+    <div class="sync-strip" role="status" [class.problem]="sync.status !== 'saved' && sync.status !== 'syncing'">
+      <span class="sync-state">{{ ('sync.' + sync.status) | translate }}</span>
+      @if (sync.pending) { <span>{{ 'sync.pending' | translate:{ count: sync.pending } }}</span> }
+      <button type="button" class="btn btn-outline-brand sync-refresh" (click)="groceryService.refresh()">{{ 'sync.refresh' | translate }}</button>
     </div>
+    @if (sync.rejected; as change) {
+      <div class="alert alert-warning" role="alert">
+        {{ ('sync.' + change.kind) | translate }} · {{ 'sync.rejected' | translate }}
+        <button type="button" class="btn btn-outline-brand" (click)="sync.resolve(false); groceryService.legacy?.reset()">{{ 'sync.discard' | translate }}</button>
+      </div>
+    }
+    @if (sync.conflict; as change) {
+      <section class="grocery-add-panel conflict" role="alert">
+        <h2>{{ 'sync.conflict' | translate }}</h2>
+        <p>{{ (change.kind === 'import' ? 'sync.reviewAgain' : 'sync.choose') | translate }}</p>
+        <strong>{{ 'sync.local' | translate }} · {{ ('sync.' + change.kind) | translate }}</strong>
+        @for (i of sync.local; track i.itemId) { <div>{{ i.name }} · {{ i.amount }} {{ unitLabel(i) }}</div> }
+        <strong>{{ 'sync.server' | translate }}</strong>
+        @for (i of sync.remote; track i.itemId) { <div>{{ i.name }} · {{ i.amount }} {{ unitLabel(i) }}</div> }
+        @empty { <div>{{ 'sync.absent' | translate }}</div> }
+        <button type="button" class="btn btn-brand" (click)="sync.resolve(false); groceryService.legacy?.reset()">{{ 'sync.keepServer' | translate }}</button>
+        @if (sync.canApply) { <button type="button" class="btn btn-outline-brand" (click)="sync.resolve(true)">{{ 'sync.apply' | translate }}</button> }
+      </section>
+    }
+    @if (groceryService.legacy; as legacy) {
+      @if (legacy.sources.length || legacy.status) {
+        <section class="grocery-add-panel legacy-review">
+          <h2>{{ 'sync.older' | translate }}</h2>
+          <p>{{ 'sync.safety' | translate:{ account: legacy.destination } }}</p>
+          @if (!legacy.selected) {
+            @for (source of legacy.sources; track source.key) {
+              <button type="button" class="btn btn-outline-brand backup" (click)="legacy.backup(source)">
+                {{ 'sync.backup' | translate }} · {{ ('sync.' + source.label) | translate }}
+              </button>
+            }
+          }
+          @if (legacy.status === 'backedUp') {
+            <label><input type="checkbox" [(ngModel)]="legacy.agreed"> {{ 'sync.mine' | translate:{ account: legacy.destination } }}</label>
+            <button type="button" class="btn btn-brand preview" [disabled]="!legacy.agreed || !!sync.pending" (click)="legacy.preview()">{{ 'sync.preview' | translate }}</button>
+          }
+          @if (legacy.rejected.length) {
+            <p class="alert alert-warning">{{ 'sync.quarantine' | translate }} {{ legacy.rejected.join(', ') }}</p>
+          }
+          @if (legacy.message === 'review' || legacy.message === 'already') {
+            <p>{{ 'sync.check' | translate }}</p>
+            <div class="preview-columns">
+              <div>
+                <h3>{{ 'sync.local' | translate }} ({{ legacy.rows.length }})</h3>
+                @for (row of legacy.rows; track row.item.itemId) {
+                  <div class="review-line" [class.overlap]="row.overlap">
+                    <span>{{ row.item.name }} · {{ row.item.amount }} {{ unitLabel(row.item) }}
+                      @if (!row.item.id) { <small>{{ 'sync.custom' | translate }}</small> }
+                      @if (row.overlap) { <strong>{{ (row.incompatible ? 'sync.units' : 'sync.overlap') | translate }}</strong> }
+                    </span>
+                    @if (legacy.message === 'review') {
+                      <select [(ngModel)]="row.choice" (ngModelChange)="legacy.updateTotals()" [attr.aria-label]="row.item.name">
+                        <option value="" disabled>{{ 'sync.decide' | translate }}</option>
+                        <option value="add">{{ 'sync.include' | translate }}</option>
+                        <option value="skip">{{ 'sync.skip' | translate }}</option>
+                      </select>
+                    }
+                  </div>
+                }
+              </div>
+              <div>
+                <h3>{{ 'sync.server' | translate }} ({{ legacy.server.length }})</h3>
+                @for (i of legacy.server; track i.itemId) {
+                  <div class="review-line">{{ i.name }} · {{ i.amount }} {{ unitLabel(i) }} · {{ i.sourceRecipeTitle || ('grocery.manualIngredients' | translate) }} {{ i.sourceWeek }}</div>
+                }
+              </div>
+            </div>
+            @if (legacy.message === 'review') {
+              <details class="my-3">
+                <summary>{{ 'sync.totals' | translate }} ({{ legacy.totals.length }})</summary>
+                @for (i of legacy.totals; track i) { <div>{{ i.name }} · {{ i.amount | number:'1.0-12':locale }} {{ unitLabel(i) }}</div> }
+              </details>
+              <button type="button" class="btn btn-brand confirm-import" [disabled]="!legacy.ready" (click)="legacy.confirm()">{{ 'sync.confirm' | translate }}</button>
+            }
+          }
+          @if (legacy.message && legacy.message !== 'review') {
+            <p class="migration-state" role="status">{{ ('sync.' + legacy.message) | translate }}</p>
+          }
+          @if (legacy.selected && !sync.importing && legacy.status !== 'checking') {
+            <button type="button" class="btn btn-outline-brand" (click)="legacy.reset()">{{ 'sync.close' | translate }}</button>
+          }
+        </section>
+      }
+    }
   }
   @if (addFailed) { <div class="alert alert-danger" role="alert">{{ 'reliability.directFailed' | translate }}</div> }
   @if (labelsFailed) {
@@ -58,20 +146,39 @@
       <button type="button" class="btn btn-outline-secondary" (click)="loadRecipes()">{{ 'reliability.retry' | translate }}</button>
     </div>
   }
+  <section class="grocery-offers-panel shopping-tools">
+    <app-shopping-location></app-shopping-location>
+    <div class="shopping-controls">
+      <label>{{ 'deal.visits' | translate }}
+        <select [(ngModel)]="visits" (ngModelChange)="calculate()">
+          @for (n of [1,2,3,4]; track n) { <option [ngValue]="n">{{ n }}</option> }
+        </select>
+      </label>
+      <label>{{ 'deal.avoid' | translate }}
+        <input [(ngModel)]="avoid" (ngModelChange)="cancelSearch()" [placeholder]="'deal.example' | translate">
+      </label>
+      <button type="button" class="btn btn-outline-brand" (click)="showPlanner = !showPlanner" [attr.aria-expanded]="showPlanner">
+        <i class="fas fa-calendar-alt" aria-hidden="true"></i> {{ 'deal.plan' | translate }}
+      </button>
+      @if (searchingNearbyOffers) {
+        <span role="status">{{ 'deal.progress' | translate:progress }}</span>
+        <progress [max]="progress.total" [value]="progress.done"></progress>
+        <button type="button" class="btn btn-outline-secondary" (click)="cancelSearch()">{{ 'deal.cancel'|translate }}</button>
+      } @else if (hasIngredients) {
+        <button type="button" class="btn btn-brand-alt" [disabled]="shopping.loading" (click)="findNearbyOffers()">{{ 'deal.compare'|translate }}</button>
+      }
+    </div>
+    @if (showPlanner) { <app-deal-planner [recipes]="recipes" [visits]="visits" [avoid]="avoid" (avoidChange)="avoid = $event; cancelSearch()"></app-deal-planner> }
+  </section>
   @if (nearbyOfferErrorKey || nearbyOfferResults) {
   <section class="grocery-offers-panel" aria-labelledby="nearby-offers-heading">
     <div class="grocery-offers-header">
       <div>
         <p class="grocery-offers-eyebrow">{{ 'grocery.nearbyOffersKicker' | translate }}</p>
         <h2 id="nearby-offers-heading">{{ 'grocery.nearbyOffersHeading' | translate }}</h2>
-        <p>{{ 'grocery.nearbyOffersHint' | translate:{ count: offerSearchIngredientCount, radius: offerSearchRadiusKm } }}</p>
+        <p>{{ 'grocery.nearbyOffersHint' | translate:{ count: offerSearchIngredientCount, radius: shopping.radiusKm } }}</p>
       </div>
       <div class="grocery-radius-control">
-        <div class="grocery-offer-control is-radius">
-          <label for="offer-radius">{{ 'grocery.radiusLabel' | translate }}</label>
-          <app-taxonomy-select id="offer-radius" [ngModel]="offerSearchRadiusKm.toString()" (ngModelChange)="setOfferSearchRadius($event)" [options]="offerRadiusOptions" [optionLabels]="offerRadiusLabels" [multiple]="false" [allowCustom]="false" placeholder="10 km"
-            [ariaLabel]="'grocery.radiusLabel' | translate"></app-taxonomy-select>
-        </div>
         <div class="grocery-offer-control is-preference">
           <label for="offer-preference">{{ 'grocery.offerShoppingPreferenceLabel' | translate }}</label>
           <app-taxonomy-select id="offer-preference" [ngModel]="offerShoppingPreference" (ngModelChange)="setOfferShoppingPreference($event)" [options]="offerShoppingPreferences" [optionLabels]="offerShoppingPreferenceLabels" [multiple]="false" [allowCustom]="false"
@@ -93,35 +200,10 @@
     <div class="grocery-offers-message is-error" role="alert">{{ nearbyOfferErrorKey | translate }}</div>
     }
 
-    @if (hasOldOfferData) {
-    <div class="grocery-offers-message is-warning" role="status">{{ 'grocery.oldOfferDataWarning' | translate }}</div>
-    }
-
     @if (nearbyOfferResults && !dealsCollapsed) {
     <div id="grocery-deals-results">
-      @if (costEstimate; as estimate) {
-      <div class="grocery-cost-estimate" role="status">
-        <div class="grocery-cost-estimate-headline">
-          <span class="grocery-cost-estimate-label">{{ 'grocery.costEstimateHeading' | translate }}</span>
-          <span class="grocery-cost-estimate-total">
-            @if (estimate.savings > 0) { <del>{{ estimate.originalTotal | currency:estimate.currency:'symbol-narrow':'1.2-2' }}</del> }
-            <strong>≈ {{ estimate.total | currency:estimate.currency:'symbol-narrow':'1.2-2' }}</strong>
-          </span>
-        </div>
-        <div class="grocery-cost-estimate-meta">
-          <span>{{ 'grocery.costEstimateCoverage' | translate:{ covered: estimate.coveredCount, total: estimate.totalCount } }}</span>
-          @if (estimate.savings > 0) {
-          <span class="grocery-cost-estimate-savings">{{ 'grocery.costEstimateSavings' | translate }} {{ estimate.savings | currency:estimate.currency:'symbol-narrow':'1.2-2' }}</span>
-          }
-        </div>
-        <p class="grocery-cost-estimate-note">{{ 'grocery.costEstimateApproximate' | translate }}</p>
-        @if (estimate.usesOldPrices) {
-        <p class="grocery-cost-estimate-note is-warning">{{ 'grocery.costEstimateOldPrices' | translate }}</p>
-        }
-      </div>
-      } @else if (hasMixedOfferCurrencies) {
-      <div class="grocery-offers-message" role="status">{{ 'grocery.costEstimateMixedCurrency' | translate }}</div>
-      }
+      <app-provider-status [results]="nearbyOfferResults" [noPantry]="stock === null"></app-provider-status>
+      @if (strategies) { <app-basket [strategies]="strategies" [visits]="visits"></app-basket> }
       @if (nearbyOfferGroups.length > 0) {
       <div class="grocery-offer-groups">
         @for (group of nearbyOfferGroups; track group.ingredientName; let groupIndex = $index) {
@@ -145,18 +227,20 @@
           </div>
           @if (!isIngredientDealsCollapsed(group.ingredientName)) {
           <div class="grocery-offer-list" [id]="'ingredient-offers-' + groupIndex">
-            @for (offer of group.offers; track offer.offerId) {
+            @for (offer of (expandedProducts.has(group.ingredientName) ? group.offers : group.offers.slice(0, 5)); track offer.offerId) {
             <article class="grocery-offer-item">
               <div class="grocery-offer-image">
                 @if (offer.imageUrl) {
-                <img [src]="offer.imageUrl" [alt]="offer.productName" loading="lazy">
+                <img [src]="offer.imageUrl" alt="" referrerpolicy="no-referrer" loading="lazy" (error)="offer.imageUrl = undefined">
                 } @else {
                 <i class="fas fa-shopping-basket" aria-hidden="true"></i>
                 }
               </div>
               <div class="grocery-offer-copy">
                 <div class="grocery-offer-labels">
-                  <span class="grocery-offer-kind" [class.is-campaign]="offer.priceKind === 'campaign'">{{ (offer.priceKind === 'campaign' ? 'grocery.campaignPrice' : 'grocery.regularPrice') | translate }}</span>
+                  <span class="grocery-offer-kind" [class.is-campaign]="priceState(offer) === 'verified'">{{ ('deal.' + priceState(offer)) | translate }}</span>
+                  @if (offer.matchQuality) { <span>{{ ('deal.' + offer.matchQuality) | translate }}</span> }
+                  @if (offer.membershipRequired) { <span>{{ 'deal.member' | translate }}</span> }
                   @if (offer.discountPercentage) { <span class="grocery-offer-discount">-{{ offer.discountPercentage }}%</span> }
                 </div>
                 <h4>
@@ -166,6 +250,7 @@
                   {{ offer.productName }}
                   }
                 </h4>
+                <small>{{ offer.provider }} {{ offer.packageSize }} @if (offer.lastSeen) { · {{ 'deal.observed'|translate }} {{ offer.lastSeen }} }</small>
                 @if (offer.productCategory && isOfferCategoryRatingVisible(offer.ingredientName, offer.productCategory)) {
                 <div class="grocery-product-category" role="group" [attr.aria-label]="'grocery.rateProductMatch' | translate">
                   <span class="grocery-product-category-label">{{ offer.productCategory }}</span>
@@ -176,16 +261,19 @@
                     [attr.aria-label]="'grocery.categoryBadMatch' | translate:{ category: offer.productCategory }"><i class="fas fa-thumbs-down" aria-hidden="true"></i></button>
                 </div>
                 }
-                <p><strong>{{ offer.chainName }}</strong> · {{ offer.storeName }} · {{ offer.isOnlineOnly ? ('grocery.onlineStore' | translate) : (offer.distanceKm | number:'1.0-1') + ' km' }}</p>
-                <p class="grocery-offer-address">{{ offer.storeAddress }}, {{ offer.storePostalCode }} {{ offer.storeCity }}</p>
+                <p><strong>{{ offer.chainName }}</strong> · {{ offer.storeName }} · {{ offer.locationUnknown ? ('deal.unknownStore'|translate) : offer.isOnlineOnly ? ('grocery.onlineStore' | translate) : (offer.distanceKm | number:'1.0-1') + ' km' }}</p>
+                <p class="grocery-offer-address" *ngIf="offer.storeAddress">{{ offer.storeAddress }}, {{ offer.storePostalCode }} {{ offer.storeCity }}</p>
               </div>
               <div class="grocery-offer-price">
                 @if (offer.originalPrice && offer.originalPrice > offer.price) { <del>{{ offer.originalPrice | currency:offer.currency:'symbol-narrow':'1.2-2' }}</del> }
                 <strong>{{ offer.price | currency:offer.currency:'symbol-narrow':'1.2-2' }}</strong>
-                @if (offer.validFrom) { <span class="grocery-offer-date" [class.is-old]="isOldOffer(offer)">{{ 'grocery.priceFrom' | translate }} {{ offer.validFrom | date:'mediumDate' }}</span> }
+                @if (offer.validFrom) { <span class="grocery-offer-date" [class.is-old]="priceState(offer) === 'expired'">{{ 'grocery.priceFrom' | translate }} {{ offer.validFrom | date:'mediumDate' }}</span> }
                 @if (offer.validTo) { <span>{{ 'grocery.validUntil' | translate }} {{ offer.validTo | date:'mediumDate' }}</span> }
               </div>
             </article>
+            }
+            @if (group.offers.length > 5 && !expandedProducts.has(group.ingredientName)) {
+              <button type="button" class="btn btn-outline-brand" (click)="expandedProducts.add(group.ingredientName)">{{ 'deal.more'| translate }} ({{ group.offers.length }})</button>
             }
           </div>
           }
@@ -228,7 +316,7 @@
       </div>
       }
 
-      <p class="grocery-offers-source">{{ 'grocery.offersSource' | translate }} <a href="https://madpris.gratis.dk" target="_blank" rel="noopener noreferrer">Madpris</a> · <a href="https://shelfatlas.com" target="_blank" rel="noopener noreferrer">ShelfAtlas</a></p>
+
     </div>
     }
   </section>
@@ -251,7 +339,7 @@
       </div>
       <div class="grocery-add-field">
         <label for="grocery-ingredient-amount">{{ 'grocery.amountColumn' | translate }}</label>
-        <input id="grocery-ingredient-amount" class="form-control" type="number" min="1" step="any" [(ngModel)]="draftIngredientAmount" [placeholder]="'grocery.amountPlaceholder' | translate">
+        <input id="grocery-ingredient-amount" class="form-control" type="number" min="0" step="any" [(ngModel)]="draftIngredientAmount" [placeholder]="'grocery.amountPlaceholder' | translate">
       </div>
       <div class="grocery-add-field">
         <label for="grocery-ingredient-unit">{{ 'grocery.unitLabel' | translate }}</label>
@@ -271,7 +359,7 @@
       </div>
       <div class="grocery-list-actions">
         <button class="btn btn-outline-brand" type="button" (click)="openAddIngredient()"><i class="fas fa-plus" aria-hidden="true"></i>{{ 'grocery.addIngredient' | translate }}</button>
-        <button class="btn btn-outline-brand" type="button" [disabled]="selectedIngredientCount === 0 || addingToPantry" (click)="addSelectedToPantry()"><i class="fas fa-box" aria-hidden="true"></i>{{ (addingToPantry ? 'grocery.addingToPantry' : 'grocery.addSelectedToPantry') | translate }}</button>
+        <button class="btn btn-outline-brand" type="button" [disabled]="selectedIngredientCount === 0 || addingToPantry || groceryService.sync?.transferring" (click)="addSelectedToPantry()"><i class="fas fa-box" aria-hidden="true"></i>{{ (addingToPantry || groceryService.sync?.transferring ? 'grocery.addingToPantry' : groceryService.sync ? 'sync.transfer' : 'grocery.addSelectedToPantry') | translate }}</button>
         <button class="btn btn-outline-brand" type="button" [disabled]="selectedIngredientCount === 0" (click)="removeSelectedFromIngredients()"><i class="fas fa-trash-alt" aria-hidden="true"></i>{{ 'grocery.removeSelected' | translate }}</button>
         <button class="btn btn-outline-danger" type="button" (click)="confirmClearList = true"><i class="fas fa-trash-alt" aria-hidden="true"></i>{{ 'grocery.clearList' | translate }}</button>
         <button class="btn btn-outline-secondary" type="button" [disabled]="selectedIngredientCount === 0" (click)="clearSelection()">{{ 'grocery.clearSelection' | translate }}</button>
@@ -347,19 +435,19 @@
           </td>
         </tr>
         @for (ingredient of group.ingredients; track ingredient; let i = $index) {
-        <tr id="table-row{{group.recipeTitle}}-{{i}}" tabindex="1" class="clickable collapsed" [class.is-selected]="isIngredientSelected(ingredient)">
+        <tr id="table-row{{group.recipeTitle}}-{{i}}" tabindex="1" class="clickable collapsed" [class.editing]="isEditingIngredient(ingredient)" [class.is-selected]="isIngredientSelected(ingredient)">
           <th scope="row">
             <input class="form-check-input me-1 cursor-pointer" type="checkbox" [checked]="isIngredientSelected(ingredient)" (click)="$event.stopPropagation(); toggleIngredientSelected(ingredient)">
           </th>
           @if (isEditingIngredient(ingredient)) {
-          <td class="grocery-edit-name">
-            <app-taxonomy-select [name]="'edit-grocery-ingredient-' + group.recipeTitle + '-' + i" [(ngModel)]="editIngredientName" [options]="ingredientOptions" [optionLabels]="ingredientOptionLabels" [multiple]="false" [allowCustom]="true"
-              [placeholder]="'grocery.ingredientPlaceholder' | translate" [ariaLabel]="'grocery.ingredientColumn' | translate"></app-taxonomy-select>
-          </td>
-          <td>
-            <div class="grocery-edit-amount">
-              <input class="form-control" type="number" min="0.01" step="any" [(ngModel)]="editIngredientAmount" [attr.aria-label]="'grocery.amountColumn' | translate">
-              <app-taxonomy-select [(ngModel)]="editIngredientUnit" [options]="ingredientUnits" [multiple]="false" [allowCustom]="false" [compact]="true" [placeholder]="'grocery.unitLabel' | translate" [ariaLabel]="'grocery.unitLabel' | translate"></app-taxonomy-select>
+          <td colspan="2">
+            <div class="grocery-edit-fields">
+              <app-taxonomy-select [name]="'edit-grocery-ingredient-' + group.recipeTitle + '-' + i" [(ngModel)]="editIngredientName" [options]="ingredientOptions" [optionLabels]="ingredientOptionLabels" [multiple]="false" [allowCustom]="true"
+                [placeholder]="'grocery.ingredientPlaceholder' | translate" [ariaLabel]="'grocery.ingredientColumn' | translate"></app-taxonomy-select>
+              <div class="grocery-edit-amount">
+                <input class="form-control" type="number" min="0" step="any" [(ngModel)]="editIngredientAmount" [attr.aria-label]="'grocery.amountColumn' | translate">
+                <app-taxonomy-select [(ngModel)]="editIngredientUnit" [options]="ingredientUnits" [multiple]="false" [allowCustom]="false" [compact]="true" [placeholder]="'grocery.unitLabel' | translate" [ariaLabel]="'grocery.unitLabel' | translate"></app-taxonomy-select>
+              </div>
             </div>
           </td>
           } @else {
@@ -409,7 +497,7 @@
   </section>
   } @else if (loadingRecipes || translatingLocalIngredients) {
     <p role="status">{{ 'recipe.loading' | translate }}</p>
-  } @else if (!groceryService.storageError && !groceryService.legacyAvailable && !labelsFailed && !recipesFailed) {
+  } @else if (groceryService.known && !groceryService.storageError && !groceryService.legacyAvailable && !labelsFailed && !recipesFailed) {
   <section class="grocery-empty-state">
     <div class="empty-badge">{{ 'grocery.emptyBadge' | translate }}</div>
     <h2 class="mt-3 mb-2">{{ 'grocery.emptyHeading' | translate }}</h2>

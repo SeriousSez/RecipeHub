@@ -14,9 +14,19 @@
                 </span>
                 <span class="food-plan-cost" *ngIf="weekCostEstimate as estimate">
                     <i class="fas fa-tag" aria-hidden="true"></i>
-                    {{ 'foodPlan.weekCostSummary' | translate:{ amount: (estimate.total | number:'1.2-2':locale), currency: estimate.currency, covered: estimate.coveredCount, total: estimate.totalCount } }}
+                    {{ (estimate.coveredCount < estimate.totalCount ? 'deal.subtotal' : 'deal.checkout') | translate }}
+                    ≈ {{ estimate.checkout | number:'1.2-2':locale }} {{ estimate.currency }} ·
+                    {{ 'deal.consumption' | translate }} ≈ {{ estimate.total | number:'1.2-2':locale }} {{ estimate.currency }}
+                    ({{estimate.coveredCount}}/{{estimate.totalCount}})
+                    <small *ngIf="estimate.pantryUnavailable">{{ 'deal.noPantry' | translate }}</small>
+                    <small *ngIf="estimate.fromShelfAtlas"><a href="https://shelfatlas.com" target="_blank" rel="noopener noreferrer">Data from ShelfAtlas</a></small>
                 </span>
             </div>
+            <app-shopping-location (locationChanged)="weekCostEstimate = null"></app-shopping-location>
+            @if (weekCostEstimate; as estimate) {
+                <small *ngIf="estimate.missing.length">{{ 'deal.missing' | translate }} {{ estimate.missing.join(', ') }}</small>
+                <small *ngIf="estimate.estimates">{{ 'deal.estimates' | translate:{ count: estimate.estimates } }}</small>
+            }
             <p class="food-plan-cost-note" *ngIf="weekCostEstimate || weekCostEstimateError">
                 <span *ngIf="weekCostEstimate">{{ 'reliability.priceNote' | translate }}</span>
                 <span *ngIf="weekCostEstimateError">{{ 'foodPlan.costEstimateFailed' | translate }}</span>
@@ -29,9 +39,9 @@
                 <button type="button" class="btn btn-outline-secondary" (click)="nextWeek()"><i class="fas fa-chevron-right" aria-hidden="true"></i></button>
                 <button type="button" class="btn btn-brand-alt" (click)="currentWeek()">{{ 'foodPlan.todayButton' | translate }}</button>
             </div>
-            <button type="button" class="btn btn-outline-brand food-plan-grocery-button" data-guide-target="food-plan-groceries" [disabled]="!weekReady" (click)="addWeekToGroceries()">
+            <button type="button" class="btn btn-outline-brand food-plan-grocery-button" data-guide-target="food-plan-groceries" [disabled]="!weekReady || confirmedWeek" (click)="addWeekToGroceries()">
                 <i class="fas fa-shopping-cart" aria-hidden="true"></i>
-                {{ 'foodPlan.addWeekToGroceries' | translate }}
+                {{ (confirmedWeek ? 'deal.imported' : 'foodPlan.addWeekToGroceries') | translate }}
             </button>
             <button type="button" class="food-plan-cost-button" data-guide-target="food-plan-prices" [disabled]="!weekReady || estimatingWeekCost" (click)="checkWeekPrices()">
                 <i class="fas" [ngClass]="estimatingWeekCost ? 'fa-spinner fa-spin' : 'fa-tag'" aria-hidden="true"></i>
@@ -40,7 +50,10 @@
         </div>
     </header>
 
-    <div class="alert alert-{{ groceryFeedbackType }} food-plan-feedback" *ngIf="groceryFeedbackMessage" role="alert">{{ groceryFeedbackMessage | translate }}</div>
+    <div class="alert alert-{{ groceryFeedbackType }} food-plan-feedback" *ngIf="groceryFeedbackMessage" role="alert">
+        {{ groceryFeedbackMessage | translate }}
+        @if (pendingGroceries) { <a routerLink="/grocery">{{ ('sync.' + pendingGroceries) | translate }}</a> }
+    </div>
 
     <div class="alert alert-danger" role="alert" *ngIf="planFailed">
         {{ 'reliability.planFailed' | translate }}
@@ -119,6 +132,12 @@
                     <span class="food-plan-meal">{{ mealSlotLabels[entry.mealSlot] || entry.mealSlot }}</span>
                     <strong>{{ entry.recipe?.title || 'Recipe' }}</strong>
                     <span class="food-plan-entry-servings">{{ entry.servings || 1 }} {{ (entry.servings === 1 ? 'reliability.serving' : 'foodPlan.servingsShortLabel') | translate }}</span>
+                    @if (entry.privateMeal && expandedMeal === entry.id) {
+                        <span class="food-plan-entry-notes">{{ entry.recipe?.instructions }}</span>
+                        @for (i of entry.recipe?.ingredients; track $index) {
+                            <span class="food-plan-entry-notes">{{ i.name }} · {{ i.amount * entry.servings | number:'1.0-2' }} {{ i.amountType }}</span>
+                        }
+                    }
                     <span class="food-plan-entry-notes" *ngIf="entry.notes">{{ entry.notes }}</span>
                     <span class="food-plan-repeat-badge" *ngIf="entry.repeatWeekly"><i class="fas fa-redo" aria-hidden="true"></i>{{ 'foodPlan.weeklyBadge' | translate }}</span>
                     <i class="fas fa-times food-plan-remove" aria-hidden="true" (click)="removeEntry(entry); $event.stopPropagation()"></i>

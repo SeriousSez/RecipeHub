@@ -1,6 +1,8 @@
 import { Recipe } from '../recipe/models/recipe.interface';
 
 export interface FoodPlanEntry {
+    privateMeal?: boolean;
+    libraryRecipeId?: string;
     id: string;
     userId: string;
     recipeId: string;

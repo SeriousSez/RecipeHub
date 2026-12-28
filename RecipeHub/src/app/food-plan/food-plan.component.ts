@@ -44,6 +44,7 @@ export class FoodPlanComponent implements OnInit, OnDestroy {
     public showRecipeSelectionModal = false;
     public draft: FoodPlanEntryRequest;
     private languageSubscription?: Subscription;
+    private identityChange?: Subscription;
     private weekStart = this.getWeekStart(new Date());
 
     constructor(private foodPlanService: FoodPlanService, private recipeService: RecipeService, private userService: UserService, private groceryService: GroceryService, private router: Router, private utilityService: UtilityService, private languageService: LanguageService, private translateService: TranslateService, private groceryCostEstimator: GroceryCostEstimatorService) {
@@ -51,6 +52,12 @@ export class FoodPlanComponent implements OnInit, OnDestroy {
     }
 
     public ngOnInit(): void {
+        this.identityChange = this.userService.authStatus$?.subscribe(() => {
+            this.entriesRequest?.unsubscribe();
+            this.priceRequest?.unsubscribe();
+            this.entries = [];
+            this.weekCostEstimate = null;
+        });
         this.setWeekDays();
         this.loadRecipes();
         this.loadEntries();
@@ -58,6 +65,7 @@ export class FoodPlanComponent implements OnInit, OnDestroy {
     }
 
     public ngOnDestroy(): void {
+        this.identityChange?.unsubscribe();
         this.languageSubscription?.unsubscribe();
         this.entriesRequest?.unsubscribe();
         this.recipesRequest?.unsubscribe();
@@ -65,6 +73,8 @@ export class FoodPlanComponent implements OnInit, OnDestroy {
     }
 
     public get locale() { return this.languageService.getCurrentLanguage(); }
+
+    get pendingGroceries() { return this.groceryService.sync?.pending ? this.groceryService.sync.status : ''; }
 
     public get weekLabel(): string {
         const end = new Date(this.weekStart);
@@ -90,13 +100,17 @@ export class FoodPlanComponent implements OnInit, OnDestroy {
         if (!userId || this.userService.isAuthenticated?.() === false || this.entries.some(e => e.userId !== userId)) return [];
         const totals = new Map<string, ServingRequest>();
         for (const entry of this.entries) {
-            const recipe = this.recipes.find(item => item.id === entry.recipeId);
+            const recipe = entry.privateMeal ? entry.recipe : this.recipes.find(item => item.id === entry.recipeId);
             if (!recipe?.ingredients?.length) return [];
             const servings = (totals.get(recipe.id)?.servings ?? 0) + servingCount(entry.servings);
-            totals.set(recipe.id, { recipe, servings });
+            const occurrences = totals.get(recipe.id)?.occurrences ?? [];
+            occurrences.push({ entryId: entry.id, date: this.toDateOnly(entry.occurrenceDate), servings: servingCount(entry.servings) });
+            totals.set(recipe.id, { recipe, servings, occurrences });
         }
         return Array.from(totals.values());
     }
+
+    public get confirmedWeek() { return this.entries.some(e => e.privateMeal); }
 
     public get weekReady() {
         return !this.loading && !this.planFailed && !this.loadingRecipes && !this.recipesFailed && this.entries.length > 0;
@@ -179,7 +193,7 @@ export class FoodPlanComponent implements OnInit, OnDestroy {
     }
 
     public addWeekToGroceries(): void {
-        if (!this.weekReady) return;
+        if (!this.weekReady || this.confirmedWeek) return;
         const requests = this.weekRequests();
         const saved = this.groceryService.importWeek(this.getWeekKey(), requests);
         this.groceryFeedbackType = saved ? 'success' : 'danger';
@@ -228,8 +242,13 @@ export class FoodPlanComponent implements OnInit, OnDestroy {
         return this.toDateInputValue(day) === this.draft.plannedDate;
     }
 
+    public expandedMeal?: string;
     public openRecipe(entry: FoodPlanEntry): void {
         if (!entry.recipe) return;
+        if (entry.privateMeal) {
+            this.expandedMeal = this.expandedMeal === entry.id ? undefined : entry.id;
+            return;
+        }
         this.router.navigate([`recipe/${this.utilityService.toRecipeKey(entry.recipe.id, entry.recipe.title)}`]);
     }
 

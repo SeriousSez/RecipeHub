@@ -5,6 +5,9 @@ export interface GroceryOfferSearchRequest {
     shoppingPreference?: GroceryShoppingPreference;
     countryCode: 'DK' | 'EE' | 'TR' | 'NO' | 'SE';
     forceRefresh?: boolean;
+    preferredChains?: string[];
+    excludedChains?: string[];
+    avoid?: string[];
     latitude: number;
     longitude: number;
     radiusKm: number;
@@ -14,6 +17,7 @@ export type GroceryOfferCategory = string;
 export type GroceryShoppingPreference = 'balanced' | 'budget' | 'deals' | 'organic' | 'premium';
 
 export interface GroceryOfferSearchResponse {
+    providers?: {provider: string; status: string; completed: number; requests: number; elapsedMs: number; cacheHits: number}[];
     stores: GroceryNearbyStore[];
     offers: GroceryIngredientOffer[];
     unmatchedIngredients: string[];
@@ -36,6 +40,18 @@ export interface GroceryNearbyStore {
 }
 
 export interface GroceryIngredientOffer {
+    provider?: string;
+    matchQuality?: 'exact' | 'alternative' | 'uncertain';
+    priceStatus?: 'verified' | 'estimate' | 'unverified' | 'stale' | 'expired' | 'future';
+    packageSize?: string;
+    drainedSize?: string;
+    storeId?: string;
+    lastSeen?: string;
+    membershipRequired?: boolean;
+    minimumQuantity?: number;
+    maximumQuantity?: number;
+    bundleQuantity?: number;
+    locationUnknown?: boolean;
     ingredientName: string;
     productCategory?: string;
     productName: string;
@@ -65,11 +81,13 @@ export interface GroceryOfferGroup {
 }
 
 export interface GroceryCostEstimate {
+    checkout: number;
+    pantryUnavailable: boolean;
     currency: string;
     total: number;
-    originalTotal: number;
-    savings: number;
+    missing: string[];
+    estimates: number;
+    fromShelfAtlas: boolean;
     coveredCount: number;
     totalCount: number;
-    usesOldPrices: boolean;
 }

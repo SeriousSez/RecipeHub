@@ -153,9 +153,15 @@
         </div>
 
         <section class="recipe-cost-estimate" data-guide-target="recipe-detail-cost" aria-live="polite">
+            <app-shopping-location (locationChanged)="recipeCostEstimate = null"></app-shopping-location>
             <div *ngIf="recipeCostEstimate as estimate; else recipeCostAction">
-                <span><i class="fas fa-tag" aria-hidden="true"></i>{{ 'recipe.costEstimateLabel' | translate }}</span>
-                <strong>{{ estimate.total | number:'1.2-2':locale }} {{ estimate.currency }}</strong>
+                <span><i class="fas fa-tag" aria-hidden="true"></i>{{ (estimate.coveredCount < estimate.totalCount ? 'deal.subtotal' : 'deal.checkout') | translate }}</span>
+                <strong>≈ {{ estimate.checkout | number:'1.2-2':locale }} {{ estimate.currency }}</strong>
+                <small>{{ 'deal.consumption' | translate }} ≈ {{estimate.total | number:'1.2-2':locale}} {{estimate.currency}}</small>
+                <small *ngIf="estimate.pantryUnavailable">{{ 'deal.noPantry' | translate }}</small>
+                <small *ngIf="estimate.missing.length">{{ 'deal.missing' | translate }} {{ estimate.missing.join(', ') }}</small>
+                <small *ngIf="estimate.estimates">{{ 'deal.estimates' | translate:{ count: estimate.estimates } }}</small>
+                <small *ngIf="estimate.fromShelfAtlas"><a href="https://shelfatlas.com" target="_blank" rel="noopener noreferrer">Data from ShelfAtlas</a></small>
                 <small>{{ 'recipe.costEstimatePerServing' | translate:{ amount: (getRecipeCostPerServing() | number:'1.2-2':locale), currency: estimate.currency } }}</small>
                 <small>{{ 'recipe.costEstimateCoverage' | translate:{ covered: estimate.coveredCount, total: estimate.totalCount } }}</small>
             </div>

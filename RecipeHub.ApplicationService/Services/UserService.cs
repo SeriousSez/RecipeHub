@@ -379,40 +379,6 @@ namespace RecipeHub.ApplicationService.Services
             }
         }
 
-        public async Task<List<PantryItemViewModel>> GetPantry(Guid id)
-        {
-            var user = await _userRepository.GetByUserId(id);
-            if (user == null)
-                return null;
-
-            var settings = await EnsureSettingsExists(user);
-            if (string.IsNullOrWhiteSpace(settings.PantryItems))
-                return new List<PantryItemViewModel>();
-
-            try
-            {
-                return JsonSerializer.Deserialize<List<PantryItemViewModel>>(settings.PantryItems) ?? new List<PantryItemViewModel>();
-            }
-            catch (JsonException ex)
-            {
-                _logger.LogWarning(ex, "Ignoring malformed pantry data for user {UserId}", id);
-                return new List<PantryItemViewModel>();
-            }
-        }
-
-        public async Task<List<PantryItemViewModel>> UpdatePantry(PantryUpdateViewModel model)
-        {
-            var user = await _userRepository.GetByUserId(model.UserId);
-            if (user == null)
-                return null;
-
-            var settings = await EnsureSettingsExists(user);
-            var items = model.Items ?? new List<PantryItemViewModel>();
-            settings.PantryItems = JsonSerializer.Serialize(items);
-            await _userRepository.UpdateSettings(settings);
-            return items;
-        }
-
         private async Task DeleteUserForeignEntities(User user)
         {
             var favorites = await _favoriteRepository.GetByUserForDeletion(user);
@@ -436,9 +402,7 @@ namespace RecipeHub.ApplicationService.Services
             if (settings != null)
                 return settings;
 
-            settings = CreateDefaultSettings(user);
-            await _userRepository.CreateSettings(settings);
-            return settings;
+            return await _userRepository.CreateSettings(CreateDefaultSettings(user));
         }
 
         private static UserSettings CreateDefaultSettings(User user)

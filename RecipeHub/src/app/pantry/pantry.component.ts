@@ -64,12 +64,20 @@ export class PantryComponent implements OnInit, OnDestroy {
     public generateRecipeErrorKey = '';
     public generateRecipePrompt = '';
     private ingredientNameLabels: Record<string, string> = {};
+    private identityChange?: Subscription;
     private languageSubscription?: Subscription;
     private ingredientRequestId = 0;
 
     constructor(private pantryService?: PantryService, private ingredientService?: IngredientService, private userService?: UserService, private router?: Router, private translateService?: TranslateService, private recipeService?: RecipeService, private recipeDraftService?: RecipeDraftService) { }
 
     public ngOnInit(): void {
+        this.identityChange = this.userService?.authStatus$?.subscribe(() => {
+            this.loadedOwner = this.pantryTag = '';
+            this.pantryItems = [];
+            this.draftName = '';
+            this.pendingPhotos = [];
+            this.recognizedItems = [];
+        });
         this.loadLocalItems();
         this.loadIngredientOptions();
         this.loadAccountItems();
@@ -77,6 +85,7 @@ export class PantryComponent implements OnInit, OnDestroy {
     }
 
     public ngOnDestroy(): void {
+        this.identityChange?.unsubscribe();
         this.languageSubscription?.unsubscribe();
     }
 
@@ -346,14 +355,20 @@ export class PantryComponent implements OnInit, OnDestroy {
         });
     }
 
-    private loadAccountItems(): void {
+    private loadedOwner = '';
+    private pantryTag = '';
+
+    loadAccountItems(): void {
         if (!this.isAuthenticated) return;
         const userId = this.userService?.getUserId() ?? '';
         if (!userId) return;
         this.syncing = true;
-        this.pantryService?.getItems(userId).subscribe({
-            next: items => {
+        this.pantryService?.readDocument(userId).subscribe({
+            next: ({ items, tag }) => {
                 if (userId !== this.owner) return;
+                this.loadedOwner = userId;
+                this.pantryTag = tag;
+                this.syncFailed = false;
                 // An empty server pantry is authoritative. Never upload an unowned browser cache.
                 this.pantryItems = items.map(item => ({ ...item, expirationDate: item.expirationDate?.slice(0, 10) ?? null }));
                 this.sortItems();
@@ -378,13 +393,22 @@ export class PantryComponent implements OnInit, OnDestroy {
     }
 
     private persistItems(): void {
-        this.persistLocalItems();
-        if (!this.isAuthenticated) return;
-        const userId = this.userService?.getUserId() ?? '';
-        if (!userId) return;
+        const userId = this.owner;
+        if (!userId && !this.loadedOwner) { this.persistLocalItems(); return; }
+        if (!userId || userId !== this.loadedOwner || !this.pantryTag || this.syncing || this.syncFailed) {
+            this.syncFailed = true;
+            return;
+        }
         this.syncing = true;
-        this.syncFailed = false;
-        this.pantryService?.updateItems(userId, this.pantryItems).subscribe({ next: () => this.syncing = false, error: () => { this.syncFailed = true; this.syncing = false; } });
+        this.pantryService?.updateItems(userId, this.pantryItems, this.pantryTag).subscribe({
+            next: ({ tag }) => {
+                if (userId !== this.owner) return;
+                this.pantryTag = tag;
+                this.syncing = false;
+                if (!this.syncFailed) this.persistLocalItems();
+            },
+            error: () => { this.syncFailed = true; this.syncing = false; }
+        });
     }
 
     private persistLocalItems(): void {

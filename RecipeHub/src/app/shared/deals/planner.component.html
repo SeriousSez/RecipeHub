@@ -1,0 +1,113 @@
+<section class="planner">
+    <h3>{{ 'deal.plan'|translate }}</h3>
+    <small>{{ 'deal.preview'|translate }}</small>
+    <details [open]="!plan">
+        <summary>{{ 'deal.targets' | translate }}</summary>
+        <div class="fields">
+            @for (key of fields; track key) {
+                <label>{{ ('deal.' + key) | translate }}
+                    <input type="number" min="1" [max]="key === 'adults' ? 10 : key === 'days' ? 7 : 100000"
+                        [(ngModel)]="targets[key]" (ngModelChange)="clear()">
+                </label>
+            }
+        </div>
+        <div class="actions">
+            <label><input type="checkbox" [(ngModel)]="targets.repeatBreakfast" (ngModelChange)="clear()"> {{ 'deal.repeatBreakfast'|translate }}</label>
+            <label><input type="checkbox" [(ngModel)]="targets.repeatSnack" (ngModelChange)="clear()"> {{ 'deal.repeatSnack'|translate }}</label>
+            <label><input type="checkbox" [(ngModel)]="targets.batch" (ngModelChange)="clear()"> {{ 'deal.batch'|translate }}</label>
+            <label><input type="checkbox" [(ngModel)]="targets.freezer" (ngModelChange)="clear()"> {{ 'deal.freezer'|translate }}</label>
+            <button type="button" class="btn btn-outline-brand preset" (click)="preset()">{{ 'deal.preset' | translate }}</button>
+        </div>
+    </details>
+    <div class="actions">
+        <button type="button" class="btn btn-brand-alt generate" (click)="generate()" [disabled]="!valid || busy || location.loading">
+            {{ (busy ? 'grocery.searchingNearbyOffers' : 'deal.generate') | translate }}
+        </button>
+        @if (busy) {
+            <span role="status">{{ 'deal.progress'|translate:progress }} · {{ 'deal.found'|translate:progress }}</span>
+            <progress [max]="progress.total" [value]="progress.done"></progress>
+            <button type="button" class="btn btn-outline-secondary" (click)="clear()">{{ 'deal.cancel'|translate }}</button> }
+        @if (!valid) { <small>{{ 'deal.check'|translate }}</small> }
+        @if (error) { <p class="attention" role="alert">{{ ('deal.'+error) | translate }}</p> }
+    </div>
+    @if (results) { <app-provider-status [results]="results" [noPantry]="noPantry"></app-provider-status> }
+    @if (plan; as p) {
+        <div class="plan-summary" role="status">
+            <b>{{ 'deal.daily' | translate:{days: targets.days, adults: targets.adults} }}</b>
+            <span>≈ {{ p.kcal }} kcal · {{ p.protein | number:'1.0-1':translate.currentLang }} g {{ 'deal.protein' | translate }} · {{ p.minutes }} {{ 'deal.prep'|translate }}</span>
+        </div>
+        @if (!p.meetsTargets) { <p class="attention">{{ 'deal.outside'|translate }}</p> }
+        <div class="meals">
+            @for (meal of p.meals; track $index; let i = $index) {
+                <details>
+                    <summary><small>{{ ('deal.' + meal.slot) | translate }}</small>{{ label(meal) }}</summary>
+                    <small>{{ meal.minutes }} min · {{ p.sessions[i] }} × {{ 'deal.prepare'|translate }}
+                        · {{ p.portions[i] }} {{ 'deal.servings'|translate }}
+                        @if (meal.freezes && targets.freezer && targets.batch && p.portions[i] > targets.adults) { · {{ 'deal.leftovers'|translate }} }</small>
+                    @for (item of meal.items; track $index) {
+                        <div>{{ item.amount | number:'1.0-2' }} {{ unit(item.amountType, item.amount) }} {{ item.name }}</div>
+                    }
+                    @if (!meal.recipeId) { <p>{{ ('deal.' + meal.title + 'Steps') | translate }}</p> }
+                    @else { <p>{{ 'deal.inLibrary' | translate }}</p> }
+                </details>
+            }
+        </div>
+        <details class="week">
+            <summary>{{ 'deal.schedule'|translate }}</summary>
+            @for (day of p.menu; track $index) {
+                <div>
+                    <b>{{ 'deal.day'|translate }} {{$index+1}}<small>{{day.kcal}} kcal · {{day.protein | number:'1.0-1':translate.currentLang}} g {{ 'deal.protein' | translate }}</small></b>
+                    @for (meal of day.meals; track $index) {
+                        <span><small>{{ ('deal.slot'+$index)|translate }}</small>{{label(meal)}}</span>
+                    }
+                </div>
+            }
+        </details>
+        <small>{{ 'deal.assumptions' | translate }}</small>
+        <app-basket [strategies]="p.strategies" [visits]="visits" [budget]="targets.budget"></app-basket>
+        @if (location.authenticated && targets.days === 7 && status !== 'committed') {
+            <section class="confirm-panel">
+                <h4>{{ 'deal.confirmTitle'|translate }}</h4>
+                <div class="actions">
+                    <button class="btn btn-outline-brand" [disabled]="saving" (click)="move(-7)" [attr.aria-label]="'deal.previous'|translate">←</button>
+                    <b>{{ 'deal.start'|translate }} {{ start | date:'mediumDate':undefined:translate.currentLang }}</b>
+                    <button class="btn btn-outline-brand" [disabled]="saving" (click)="move(7)" [attr.aria-label]="'deal.next'|translate">→</button>
+                </div>
+                <label><input type="checkbox" [disabled]="saving" [(ngModel)]="replace" (ngModelChange)="resetReview()">
+                    {{ 'deal.replace' | translate }}</label>
+                <small>{{ 'deal.preserve' | translate }}</small>
+                @if (!ready && !saving && !recovery) { <p class="attention">{{ 'deal.syncFirst'|translate }}</p> }
+                @if (!review) {
+                    <button class="btn btn-brand-alt inspect" (click)="inspect()" [disabled]="!ready">{{ 'deal.inspect'|translate }}</button>
+                }
+                @if (review; as diff) {
+                    <h5>{{ 'deal.planDiff'|translate }}</h5>
+                    @for (row of diff.current; track $index) {
+                        <div>{{ (replace && !row.repeatWeekly ? 'deal.remove' : 'deal.keep')|translate }} · {{row.plannedDate.slice(0,10)}} · {{row.mealSlot}} · {{row.title}}</div>
+                    }
+                    @for (row of diff.previous; track $index) {
+                        <div>{{ (replace ? 'deal.remove' : 'deal.keep')|translate }} · {{row.plannedDate.slice(0,10)}} · {{row.mealSlot}} · {{row.recipe.title}}</div>
+                    }
+                    <h5>{{ 'deal.listDiff'|translate }}</h5>
+                    <div class="diff">
+                        @for (row of diff.old; track $index) {
+                            <div>{{ (replace ? 'deal.remove' : 'deal.keep')|translate }} · {{row.name}} · {{row.amount | number:'1.0-3'}} {{unit(row.amountType,row.amount)}}</div>
+                        }
+                        @for (row of diff.needs; track $index) {
+                            <div>+ {{row.name}} · {{row.amount | number:'1.0-3'}} {{unit(row.amountType,row.amount)}}</div>
+                        } @empty { <div>{{ 'deal.stocked'|translate }}</div> }
+                    </div>
+                    @if (diff.blocked) { <p class="attention">{{ 'deal.already' | translate }}</p> }
+                    <button type="button" class="btn btn-brand-alt confirm-week" (click)="confirm()" [disabled]="!ready || diff.blocked">
+                        {{ 'deal.confirm'|translate }}
+                    </button>
+                }
+            </section>
+        }
+    }
+    @if (saving) { <p role="status">{{ 'deal.checking'|translate }}</p> }
+    @if (status) { <p class="save-state" role="status">{{ ('deal.'+status)|translate }}</p> }
+    @if (recovery && !saving) {
+        <button class="btn btn-outline-brand check-save" (click)="check()">{{ 'deal.receipt'|translate }}</button>
+    }
+</section>

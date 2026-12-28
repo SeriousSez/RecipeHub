@@ -5,6 +5,8 @@ import { of } from 'rxjs';
 import { configureComponentTest } from '../testing/component-test';
 import { GroceryService } from '../shared/services/grocery.service';
 import { GroceryCostEstimatorService } from '../shared/services/grocery-cost-estimator.service';
+import { ShoppingLocation } from '../shared/deals/shopping-location.service';
+import { defaults } from '../shared/deals/basket';
 import { LanguageService } from '../shared/services/language.service';
 import { UserService } from '../shared/services/user.service';
 import { FoodPlanComponent } from './food-plan.component';
@@ -53,7 +55,7 @@ describe('Weekly grocery calculations', () => {
     }
 
     it('replays the 14 servings across the year boundary, reprices the same amounts and preserves manual items', () => {
-        const estimates = new GroceryCostEstimatorService(service);
+        const estimates = new GroceryCostEstimatorService({ options: defaults() } as ShoppingLocation);
         const estimate = spyOn(estimates, 'estimateRecipes').and.returnValue(of(null));
         const component = new FoodPlanComponent({} as any, {} as any, { getUserId: () => owner } as any,
             service, {} as any, {} as any, {} as any, {} as any, estimates);
@@ -89,13 +91,16 @@ describe('Weekly grocery calculations', () => {
             { ingredientName: 'Brown rice', price: 2, productName: 'Rice 1 L', currency: 'DKK' }
         ] } as any, amounts);
         expect(price?.total).toBe(84);
+        expect(price?.checkout).toBe(120);
+        expect(price?.missing).toContain('Potatoes');
+        expect(price?.estimates).toBe(2);
         expect(price?.coveredCount).toBe(2);
         expect(price?.totalCount).toBe(12);
     });
 
     it('refuses to import meals left open under an earlier login', () => {
         const component = new FoodPlanComponent({} as any, {} as any, { getUserId: () => owner } as any,
-            service, {} as any, {} as any, {} as any, {} as any, new GroceryCostEstimatorService(service));
+            service, {} as any, {} as any, {} as any, {} as any, new GroceryCostEstimatorService({ options: defaults() } as ShoppingLocation));
         component.loading = false;
         component.recipes = [bowls];
         component.entries = [entry(bowls, '2026-12-28')];
@@ -141,21 +146,20 @@ describe('Weekly grocery calculations', () => {
         expect(scaledIngredients({ recipe: { ...bowls, portions: '2,5' }, servings: 1 })[0].amount).toBe(200);
     });
 
-    it('isolates accounts across login changes and copies a legacy list only once with its original intact', () => {
+    it('isolates pending changes across login changes without attaching an unowned browser list', () => {
         const old = JSON.stringify(Array.from({ length: 31 }, (_, i) => ingredient('Manual ' + i, 0.25 + i)));
         localStorage.setItem('recipehub-grocery-ingredients', old);
         service.reload();
         expect(service.legacyAvailable).toBeTrue();
         expect(service.getIngredientList()).toEqual([]);
-        expect(service.claimLegacyList()).toBeTrue();
-        expect(create().claimLegacyList()).toBeFalse();
-        expect(create().getIngredientList().length).toBe(31);
+        service.addIngredientsToList([ingredient('Manual breakfast', 1)]);
+        expect(create().getIngredientList().length).toBe(1);
         owner = 'other';
         expect(service.getIngredientList()).toEqual([]);
-        expect(service.claimLegacyList()).toBeFalse();
+        expect(service.sync?.pending).toBe(0);
         service.importWeek('2026-12-28', [{ recipe: skillet, servings: 1 }]);
         owner = 'first';
-        expect(service.getIngredientList().length).toBe(31);
+        expect(service.getIngredientList().map(i => i.name)).toEqual(['Manual breakfast']);
         expect(localStorage.getItem('recipehub-grocery-ingredients')).toBe(old);
     });
 
@@ -166,11 +170,11 @@ describe('Weekly grocery calculations', () => {
         expect(service.storageError).toBeTrue();
         expect(create().getIngredientList().length).toBe(1);
         write.and.callThrough();
-        localStorage.setItem('recipehub-grocery-v2:first', '{');
+        localStorage.setItem('recipehub-grocery-v3:first', '{');
         service.reload();
         expect(service.storageError).toBeTrue();
         expect(service.addRecipeToList(bowls)).toBeFalse();
-        expect(localStorage.getItem('recipehub-grocery-v2:first')).toBe('{');
+        expect(localStorage.getItem('recipehub-grocery-v3:first')).toBe('{');
     });
 });
 

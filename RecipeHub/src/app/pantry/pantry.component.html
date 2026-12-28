@@ -12,6 +12,12 @@
             <button type="button" class="btn btn-brand-alt pantry-primary-button" data-guide-target="pantry-match" [disabled]="pantryItems.length === 0" (click)="findRecipes()"><i class="fas fa-search" aria-hidden="true"></i>{{ 'pantry.findRecipes' | translate }}</button>
         </div>
     </header>
+    @if (syncFailed) {
+        <div class="alert alert-warning" role="alert">
+            {{ 'sync.pantryFailed' | translate }}
+            <button type="button" class="btn btn-outline-brand" (click)="loadAccountItems()">{{ 'sync.refresh' | translate }}</button>
+        </div>
+    }
 
     <section class="pantry-section" *ngIf="showGenerateRecipe" aria-labelledby="pantry-generate-heading">
         <div class="pantry-section-heading">

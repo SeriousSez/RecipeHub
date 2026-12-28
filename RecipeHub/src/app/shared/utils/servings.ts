@@ -5,6 +5,7 @@ export interface ServingRequest {
     recipe: Recipe;
     // Omitted for a direct, whole-recipe addition.
     servings?: number;
+    occurrences?: Ingredient['occurrences'];
 }
 
 export function recipeYield(value?: string | null): number | null {
@@ -22,7 +23,7 @@ export function servingScale(portions?: string | null, servings?: number): numbe
     return servings == null ? 1 : servingCount(servings) / (recipeYield(portions) ?? 1);
 }
 
-export function scaledIngredients({ recipe, servings }: ServingRequest): Ingredient[] {
+export function scaledIngredients({ recipe, servings, occurrences }: ServingRequest): Ingredient[] {
     const factor = servingScale(recipe.portions, servings);
     return (recipe.ingredients ?? []).map(ingredient => ({
         ...ingredient,
@@ -30,6 +31,7 @@ export function scaledIngredients({ recipe, servings }: ServingRequest): Ingredi
         sourceRecipeId: recipe.id,
         sourceRecipeTitle: recipe.title,
         sourceRecipeCreator: recipe.creator,
+        occurrences,
         image: null
     }));
 }

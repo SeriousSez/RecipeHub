@@ -1,0 +1,70 @@
+@if (strategies.mixed) {
+    <p role="status">{{ 'grocery.costEstimateMixedCurrency' | translate }}</p>
+} @else {
+    <div class="strategy-grid">
+        @for (key of keys; track key) {
+            @let b = strategies[key];
+            <button type="button" class="strategy" [attr.aria-pressed]="selected === key" (click)="selected = key">
+                <span>{{ ('deal.' + key) | translate:{ count: visits } }}</span>
+                <strong>{{ b.checkout == null ? '—' : (b.checkout | number:'1.2-2':locale) + ' ' + b.currency }}</strong>
+                <small>{{ b.missing.length ? ('deal.partial'|translate) + ' · ' : '' }}{{ b.covered }}/{{ b.total }} · {{ (b.stores.length === 1 ? 'deal.oneStop' : 'deal.stops') | translate:{count: b.stores.length} }}</small>
+            </button>
+        }
+    </div>
+    @let b = current;
+    <section class="basket" aria-live="polite">
+        <div class="totals">
+            @if (b.checkout != null) {
+                <span>{{ (b.missing.length ? 'deal.subtotal' : 'deal.checkout') | translate }} <b>{{ b.checkout | number:'1.2-2':locale }} {{ b.currency }}</b></span>
+                <span>{{ 'deal.consumption' | translate }} <b>{{ b.consumption | number:'1.2-2':locale }} {{ b.currency }}</b></span>
+            }
+            @if (b.campaignSavings) {
+                <span class="saving">{{ 'deal.campaignSavings' | translate }} {{ b.campaignSavings | number:'1.2-2':locale }} {{ b.currency }}</span>
+            }
+            @if (b.withTravel != null && b.stores.length > 1) {
+                <span>{{ 'deal.withTravel' | translate }} <b>{{ b.withTravel | number:'1.2-2':locale }} {{ b.currency }}</b></span>
+            }
+            @if (selected !== 'single' && b.savings && b.savings > 0) {
+                <span class="saving">{{ 'deal.savings' | translate }} {{ b.savings | number:'1.2-2':locale }} {{ b.currency }}</span>
+            }
+            @if (selected === 'multi' && b.visitSavings && b.visitSavings > 0 && visits > 1) {
+                <span class="saving">{{ 'deal.visitSavings' | translate:{count: visits} }} {{ b.visitSavings | number:'1.2-2':locale }} {{ b.currency }}</span>
+            }
+        </div>
+        @if (b.missing.length) { <p class="attention">{{ 'deal.missing' | translate }} {{ b.missing.join(', ') }}</p> }
+        @if (b.estimates) { <small>{{ 'deal.estimates' | translate:{ count: b.estimates } }}</small> }
+        @if (budget && b.currency === 'DKK' && b.checkout != null && !b.missing.length) {
+            <p [class.attention]="b.checkout > budget">{{ (b.checkout > budget ? 'deal.over' : 'deal.under') | translate }}
+                {{ (b.checkout > budget ? b.checkout - budget : budget - b.checkout) | number:'1.2-2':locale }} {{ b.currency }}</p>
+        }
+        @for (p of b.pantry; track $index) {
+            <div class="stock">{{ 'deal.pantry' | translate }} · {{ p.name }} · {{ p.amount | number:'1.0-2':locale }} {{ unit(p.unit) }}</div>
+        }
+        @for (line of b.lines; track $index) {
+            @let o = line.offer;
+            <details class="purchase">
+                <summary>
+                    <span><b>{{ line.name }}</b> · {{ line.packages }} × {{ line.size | number:'1.0-3':locale }} {{ unit(line.unit) }}
+                        <small>{{ o.chainName }} · {{ (o.priceStatus === 'verified' ? 'deal.verified' : 'deal.estimate') | translate }}
+                        @if (o.matchQuality === 'alternative') { · {{ 'deal.alternative' | translate }} }</small></span>
+                    <strong>{{ line.checkout | number:'1.2-2':locale }} {{ b.currency }}</strong>
+                </summary>
+                <div class="purchase-detail">
+                    <b>{{ o.productName }}</b> · {{ o.provider }}
+                    <div>{{ o.storeAddress || o.storeName }} {{ o.storeCity }} · {{ o.distanceKm | number:'1.0-1':locale }} km</div>
+                    <div>{{ 'deal.needed' | translate }} {{ line.needed | number:'1.0-3':locale }} {{ unit(line.unit) }} ·
+                        {{ 'deal.left' | translate }} {{ line.remaining | number:'1.0-3':locale }} {{ unit(line.unit) }}</div>
+                    <div>{{ 'deal.consumption' | translate }} {{ line.consumption | number:'1.2-2':locale }} {{ b.currency }} ·
+                        {{ line.unitPrice | number:'1.2-5':locale }} {{ b.currency }}/{{ unit(line.unit) }}</div>
+                    @if (o.validTo) { {{ 'grocery.validUntil' | translate }} {{ o.validTo | date:'mediumDate':'+0000':locale }} }
+                    @if (o.lastSeen) { {{ 'deal.observed' | translate }} {{ o.lastSeen }} }
+                    @if (o.membershipRequired) { · {{ 'deal.member' | translate }} }
+                    @if (o.bundleQuantity) { · {{ o.bundleQuantity }} {{ 'deal.for' | translate }} {{ o.price }} {{ b.currency }} }
+                    @if (o.minimumQuantity) { · Min. {{ o.minimumQuantity }} }
+                    @if (o.maximumQuantity) { · Max. {{ o.maximumQuantity }} }
+                </div>
+            </details>
+        }
+        <small>{{ 'deal.scope' | translate }}</small>
+    </section>
+}
