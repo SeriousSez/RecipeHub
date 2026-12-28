@@ -17,6 +17,7 @@ export interface Ingredient {
     amount: number;
     amountType: string;
     group?: string;
+    sourceWeek?: string;
     sourceRecipeId?: string;
     sourceRecipeTitle?: string;
     sourceRecipeCreator?: string;

@@ -222,93 +222,32 @@ namespace RecipeHub.ApplicationService.Services
             return recipeResponse;
         }
 
-        public async Task<IEnumerable<RecipeResponse>> GetAll()
-        {
-            var recipes = await _recipeRepository.GetAllFull();
+        public async Task<IEnumerable<RecipeResponse>> GetAll() =>
+            (await _recipeRepository.GetAllFull()).Select(CatalogueRecipe).ToList();
 
-            var recipeList = new List<RecipeResponse>();
-            foreach (var recipe in recipes)
-            {
-                var recipeResponse = _mapper.Map<RecipeResponse>(recipe);
-                recipeResponse.Ingredients = recipe.RecipeIngredients == null
-                    ? new List<IngredientResponse>()
-                    : OrderedRecipeIngredients(recipe).Select(CreateIngredientResponeModel).Where(i => i != null).ToList();
-
-                recipeList.Add(recipeResponse);
-            }
-
-            return recipeList;
-        }
-
-        public async Task<IEnumerable<RecipeResponse>> GetAllWithIngredients()
-        {
-            var recipes = await _recipeRepository.GetAllWithIngredients();
-
-            var recipeList = new List<RecipeResponse>();
-            foreach (var recipe in recipes)
-            {
-                var recipeResponse = _mapper.Map<RecipeResponse>(recipe);
-                recipeResponse.Ingredients = recipe.RecipeIngredients == null
-                    ? new List<IngredientResponse>()
-                    : OrderedRecipeIngredients(recipe).Select(CreateIngredientResponeModel).Where(i => i != null).ToList();
-
-                recipeList.Add(recipeResponse);
-            }
-
-            return recipeList;
-        }
+        public async Task<IEnumerable<RecipeResponse>> GetAllWithIngredients() =>
+            (await _recipeRepository.GetAllWithIngredients()).Select(CatalogueRecipe).ToList();
 
         public async Task<IEnumerable<RecipeResponse>> GetAll(string creator)
         {
-            var user = await _userRepository.GetByUserName(creator);
-            if (user == null)
-                user = await _userRepository.GetByEmail(creator);
-
-            if (user == null)
-                return new List<RecipeResponse>();
-
-            var recipes = await _recipeRepository.GetAllByCreatorId(user.Id);
-
-            var recipeList = new List<RecipeResponse>();
-            foreach (var recipe in recipes)
+            var user = await _userRepository.GetByUserName(creator) ?? await _userRepository.GetByEmail(creator);
+            if (user == null) return new List<RecipeResponse>();
+            var recipes = await _recipeRepository.GetAllByCreatorId(user.Id, includeImage: false);
+            return recipes.Select(recipe =>
             {
-                var recipeResponse = new RecipeResponse
-                {
-                    Id = recipe.Id,
-                    Title = recipe.Title,
-                    Creator = user.UserName,
-                    Description = recipe.Description,
-                    Instructions = recipe.Instructions,
-                    Language = recipe.Language,
-                    Portions = recipe.Portions,
-                    PreparationMinutes = recipe.PreparationMinutes,
-                    CookingMinutes = recipe.CookingMinutes,
-                    ProofingMinutes = recipe.ProofingMinutes,
-                    ChillingMinutes = recipe.ChillingMinutes,
-                    CoolingMinutes = recipe.CoolingMinutes,
-                    RestingMinutes = recipe.RestingMinutes,
-                    ShelfLifeDays = recipe.ShelfLifeDays,
-                    CanBeFrozen = recipe.CanBeFrozen,
-                    Calories = recipe.Calories,
-                    ProteinGrams = recipe.ProteinGrams,
-                    CarbohydrateGrams = recipe.CarbohydrateGrams,
-                    FatGrams = recipe.FatGrams,
-                    FiberGrams = recipe.FiberGrams,
-                    SugarGrams = recipe.SugarGrams,
-                    SodiumMilligrams = recipe.SodiumMilligrams,
-                    Categories = recipe.Categories ?? new List<string>(),
-                    Tags = recipe.Tags ?? new List<string>(),
-                    Created = recipe.Created,
-                    Image = _mapper.Map<ImageResponse>(recipe.Image),
-                    Ingredients = recipe.RecipeIngredients == null
-                        ? new List<IngredientResponse>()
-                        : OrderedRecipeIngredients(recipe).Select(CreateIngredientResponeModel).Where(i => i != null).ToList()
-                };
+                var response = CatalogueRecipe(recipe);
+                response.Creator = user.UserName;
+                return response;
+            }).ToList();
+        }
 
-                recipeList.Add(recipeResponse);
-            }
-
-            return recipeList;
+        private RecipeResponse CatalogueRecipe(Recipe recipe)
+        {
+            var response = _mapper.Map<RecipeResponse>(recipe);
+            response.Image = recipe.ImageId.HasValue ? new ImageResponse { Id = recipe.ImageId.Value } : null;
+            response.Ingredients = OrderedRecipeIngredients(recipe).Select(CreateIngredientResponeModel)
+                .Where(ingredient => ingredient != null).ToList();
+            return response;
         }
 
         public async Task<List<RecipeResponse>> GetAllByIngredient(IngredientResponse model)
@@ -487,7 +426,7 @@ namespace RecipeHub.ApplicationService.Services
         private IngredientResponse CreateIngredientResponeModel(RecipeIngredient recipeIngredient)
         {
             var ingredient = recipeIngredient.Ingredient;
-            if (ingredient == null)
+            if (string.IsNullOrWhiteSpace(ingredient?.Name))
             {
                 _logger.LogWarning("RecipeIngredient {RecipeIngredientId} has no linked Ingredient; skipping.", recipeIngredient.Id);
                 return null;
@@ -495,6 +434,10 @@ namespace RecipeHub.ApplicationService.Services
 
             var response = new IngredientResponse
             {
+                Id = ingredient.Id,
+                CanonicalName = ingredient.CanonicalName,
+                Category = ingredient.Category,
+                Subcategory = ingredient.Subcategory,
                 RecipeIngredientId = recipeIngredient.Id,
                 GroupId = recipeIngredient.GroupId,
                 GroupOrder = recipeIngredient.GroupOrder,

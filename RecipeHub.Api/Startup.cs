@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
@@ -326,7 +327,13 @@ namespace RecipeHub
             }
             else
             {
-                app.UseExceptionHandler("/error");
+                // Handle in place. Re-executing a missing /error route turns the
+                // original failure into an unhandled 404 and loses CORS headers.
+                app.UseExceptionHandler(handler => handler.Run(async context =>
+                {
+                    context.Response.StatusCode = StatusCodes.Status500InternalServerError;
+                    await context.Response.WriteAsJsonAsync(new { code = "request_failed", traceId = context.TraceIdentifier });
+                }));
                 app.UseHsts();
             }
 
@@ -356,8 +363,8 @@ namespace RecipeHub
             }
 
             app.UseRouting();
-            app.UseRateLimiter();
             app.UseCors(CorsPolicyName);
+            app.UseRateLimiter();
             app.UseAuthentication();
             app.UseAuthorization();
 
@@ -411,37 +418,5 @@ namespace RecipeHub
             }, typeof(Startup));
         }
 
-        private void SetupSecurity(IServiceCollection services)
-        {
-            services.AddIdentity<User, IdentityRole>().AddEntityFrameworkStores<RecipeHubContext>().AddDefaultTokenProviders();
-            services.Configure<DataProtectionTokenProviderOptions>(opt => opt.TokenLifespan = TimeSpan.FromHours(2));
-
-            //Enable CORS
-            services.AddCors(c =>
-            {
-                c.AddPolicy("AllowOrigin", options => options.AllowAnyOrigin().AllowAnyMethod().AllowAnyHeader());
-                c.AddPolicy("CorsPolicy", options => options.AllowAnyOrigin().AllowAnyMethod().AllowAnyHeader());
-                c.AddPolicy("*", options => options.AllowAnyOrigin().AllowAnyMethod().AllowAnyHeader());
-            });
-
-            var jwtSettings = Configuration.GetSection("JWTSettings");
-            services.AddAuthentication(opt =>
-            {
-                opt.DefaultAuthenticateScheme = JwtBearerDefaults.AuthenticationScheme;
-                opt.DefaultChallengeScheme = JwtBearerDefaults.AuthenticationScheme;
-            }).AddJwtBearer(options =>
-            {
-                options.TokenValidationParameters = new TokenValidationParameters
-                {
-                    ValidateIssuer = true,
-                    ValidateAudience = true,
-                    ValidateLifetime = false,
-                    ValidateIssuerSigningKey = true,
-                    ValidIssuer = jwtSettings.GetSection("validIssuer").Value,
-                    ValidAudience = jwtSettings.GetSection("validAudience").Value,
-                    IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtSettings.GetSection("securityKey").Value))
-                };
-            });
-        }
     }
 }

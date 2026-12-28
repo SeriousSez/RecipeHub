@@ -111,6 +111,7 @@ namespace RecipeHub.Api.Controllers
                 return BadRequest(ModelState);
             }
 
+            if (!await IsOwner(model.UserId.ToString())) return Forbid("Bearer");
             await _groceryService.Create(model.UserId);
 
             return new OkResult();
@@ -124,14 +125,23 @@ namespace RecipeHub.Api.Controllers
                 return BadRequest(ModelState);
             }
 
+            if (!await IsOwner(model.UserId.ToString())) return Forbid("Bearer");
             await _groceryService.Create(model.UserId);
 
             return new OkResult();
         }
 
+        private Task<bool> IsOwner(string userId)
+        {
+            var email = User.Identity?.Name;
+            return string.IsNullOrWhiteSpace(email) ? Task.FromResult(false)
+                : _context.Users.AnyAsync(user => user.Email == email && user.Id == userId);
+        }
+
         [HttpGet("getgrocerylists")]
         public async Task<IActionResult> GetGroceryLists(string userId)
         {
+            if (!await IsOwner(userId)) return Forbid("Bearer");
             var groceryList = await _groceryService.GetGroceryList(userId);
             if (groceryList == null)
             {

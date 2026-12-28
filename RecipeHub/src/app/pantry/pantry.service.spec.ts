@@ -30,6 +30,16 @@ describe('PantryService', () => {
         expect(localStorage.getItem('recipehub-pantry-ingredients')).toBe('Eggs, Milk');
     });
 
+    it('never sends a shared browser cache to an empty account pantry', () => {
+        localStorage.setItem('recipehub-pantry-ingredients', 'Old pantry');
+        http.get.and.returnValue(of([]));
+        http.post.and.returnValue(of([{ name: 'Milk' }]));
+        service.addItems([{ name: 'Milk', amount: 1, amountType: 'Liter' }], 'new').subscribe();
+        expect((http.post.calls.mostRecent().args[1] as any).items.length).toBe(1);
+        expect(localStorage.getItem('recipehub-pantry-ingredients')).toBe('Old pantry');
+        expect(localStorage.getItem('recipehub-pantry-ingredients:new')).toBe('Milk');
+    });
+
     it('merges authenticated additions with account pantry items before updating', () => {
         http.get.and.returnValue(of([
             { id: 'flour-id', name: 'Flour', amount: 1, amountType: 'Kilogram', expirationDate: null }

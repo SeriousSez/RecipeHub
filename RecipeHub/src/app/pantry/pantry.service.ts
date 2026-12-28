@@ -1,9 +1,13 @@
 import { HttpClient, HttpHeaders } from '@angular/common/http';
 import { Injectable } from '@angular/core';
 import { Observable, of } from 'rxjs';
-import { switchMap } from 'rxjs/operators';
+import { switchMap, tap } from 'rxjs/operators';
 import { ConfigService } from '../shared/utils/config.service';
 import { PantryItem } from './pantry-item.interface';
+
+export function pantryKey(type: 'items' | 'ingredients', userId?: string): string {
+    return 'recipehub-pantry-' + type + (userId ? ':' + userId : '');
+}
 
 export type PantryItemInput = Pick<PantryItem, 'name' | 'amount' | 'amountType'>;
 
@@ -28,9 +32,8 @@ export class PantryService {
     public addItems(items: PantryItemInput[], userId?: string): Observable<PantryItem[]> {
         if (userId) {
             return this.getItems(userId).pipe(switchMap(accountItems => {
-                const pantryItems = this.mergeItems(accountItems.length > 0 ? accountItems : this.getLocalItems(), items);
-                this.persistLocalItems(pantryItems);
-                return this.updateItems(userId, pantryItems);
+                const pantryItems = this.mergeItems(accountItems, items);
+                return this.updateItems(userId, pantryItems).pipe(tap(saved => this.persistLocalItems(saved, userId)));
             }));
         }
 
@@ -42,9 +45,8 @@ export class PantryService {
     public consumeItems(items: PantryItemInput[], userId?: string): Observable<PantryItem[]> {
         if (userId) {
             return this.getItems(userId).pipe(switchMap(accountItems => {
-                const pantryItems = this.decrementItems(accountItems.length > 0 ? accountItems : this.getLocalItems(), items);
-                this.persistLocalItems(pantryItems);
-                return this.updateItems(userId, pantryItems);
+                const pantryItems = this.decrementItems(accountItems, items);
+                return this.updateItems(userId, pantryItems).pipe(tap(saved => this.persistLocalItems(saved, userId)));
             }));
         }
 
@@ -107,11 +109,12 @@ export class PantryService {
             .map(name => ({ id: this.createId(), name, amount: null, amountType: 'Piece', expirationDate: null }));
     }
 
-    private persistLocalItems(items: PantryItem[]): void {
-        localStorage.setItem(this.pantryItemsStorageKey, JSON.stringify(items));
+    private persistLocalItems(items: PantryItem[], userId?: string): void {
+        const namesKey = pantryKey('ingredients', userId);
+        localStorage.setItem(pantryKey('items', userId), JSON.stringify(items));
         const names = items.map(item => item.name).join(', ');
-        if (names) localStorage.setItem(this.pantryNamesStorageKey, names);
-        else localStorage.removeItem(this.pantryNamesStorageKey);
+        if (names) localStorage.setItem(namesKey, names);
+        else localStorage.removeItem(namesKey);
     }
 
     private createId(): string {

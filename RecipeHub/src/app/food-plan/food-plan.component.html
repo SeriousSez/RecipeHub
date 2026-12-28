@@ -5,20 +5,20 @@
             <h1>{{ 'foodPlan.heading' | translate }}</h1>
             <p>{{ 'foodPlan.description' | translate }}</p>
             <div class="food-plan-metrics" aria-label="Food plan summary">
-                <span><strong>{{ plannedCount }}</strong> {{ 'foodPlan.plannedCountLabel' | translate }}</span>
-                <span><strong>{{ recipes.length }}</strong> {{ 'foodPlan.recipesAvailableLabel' | translate }}</span>
+                <span *ngIf="!loading && !planFailed"><strong>{{ plannedCount }}</strong> {{ 'foodPlan.plannedCountLabel' | translate }}</span>
+                <span *ngIf="!loadingRecipes && !recipesFailed"><strong>{{ recipes.length }}</strong> {{ (recipes.length === 1 ? 'reliability.available' : 'foodPlan.recipesAvailableLabel') | translate }}</span>
                 <span *ngIf="weekNutritionTotals.hasData" class="food-plan-nutrition-chip">
                     <i class="fas fa-chart-pie" aria-hidden="true"></i>
-                    {{ 'foodPlan.weekNutritionSummary' | translate:{ calories: (weekNutritionTotals.calories | number:'1.0-0'), protein: (weekNutritionTotals.proteinGrams | number:'1.0-0'), carbs: (weekNutritionTotals.carbohydrateGrams | number:'1.0-0'), fat: (weekNutritionTotals.fatGrams |
-                    number:'1.0-0') } }}
+                    {{ 'foodPlan.weekNutritionSummary' | translate:{ calories: (weekNutritionTotals.calories | number:'1.0-0':locale), protein: (weekNutritionTotals.proteinGrams | number:'1.0-0':locale), carbs: (weekNutritionTotals.carbohydrateGrams | number:'1.0-0':locale), fat: (weekNutritionTotals.fatGrams |
+                    number:'1.0-0':locale) } }}
                 </span>
                 <span class="food-plan-cost" *ngIf="weekCostEstimate as estimate">
                     <i class="fas fa-tag" aria-hidden="true"></i>
-                    {{ 'foodPlan.weekCostSummary' | translate:{ amount: (estimate.total | number:'1.2-2'), currency: estimate.currency, covered: estimate.coveredCount, total: estimate.totalCount } }}
+                    {{ 'foodPlan.weekCostSummary' | translate:{ amount: (estimate.total | number:'1.2-2':locale), currency: estimate.currency, covered: estimate.coveredCount, total: estimate.totalCount } }}
                 </span>
             </div>
             <p class="food-plan-cost-note" *ngIf="weekCostEstimate || weekCostEstimateError">
-                <span *ngIf="weekCostEstimate">{{ 'foodPlan.costEstimateApproximate' | translate }}</span>
+                <span *ngIf="weekCostEstimate">{{ 'reliability.priceNote' | translate }}</span>
                 <span *ngIf="weekCostEstimateError">{{ 'foodPlan.costEstimateFailed' | translate }}</span>
             </p>
         </div>
@@ -29,19 +29,28 @@
                 <button type="button" class="btn btn-outline-secondary" (click)="nextWeek()"><i class="fas fa-chevron-right" aria-hidden="true"></i></button>
                 <button type="button" class="btn btn-brand-alt" (click)="currentWeek()">{{ 'foodPlan.todayButton' | translate }}</button>
             </div>
-            <button type="button" class="btn btn-outline-brand food-plan-grocery-button" data-guide-target="food-plan-groceries" [disabled]="entries.length === 0 || addingWeekToGroceries" (click)="addWeekToGroceries()">
-                <i class="fas" [ngClass]="addingWeekToGroceries ? 'fa-spinner fa-spin' : 'fa-shopping-cart'" aria-hidden="true"></i>
-                {{ (addingWeekToGroceries ? 'foodPlan.addingWeekToGroceries' : 'foodPlan.addWeekToGroceries') | translate }}
+            <button type="button" class="btn btn-outline-brand food-plan-grocery-button" data-guide-target="food-plan-groceries" [disabled]="!weekReady" (click)="addWeekToGroceries()">
+                <i class="fas fa-shopping-cart" aria-hidden="true"></i>
+                {{ 'foodPlan.addWeekToGroceries' | translate }}
             </button>
-            <button type="button" class="food-plan-cost-button" data-guide-target="food-plan-prices" [disabled]="entries.length === 0 || estimatingWeekCost" (click)="checkWeekPrices()">
+            <button type="button" class="food-plan-cost-button" data-guide-target="food-plan-prices" [disabled]="!weekReady || estimatingWeekCost" (click)="checkWeekPrices()">
                 <i class="fas" [ngClass]="estimatingWeekCost ? 'fa-spinner fa-spin' : 'fa-tag'" aria-hidden="true"></i>
                 {{ (estimatingWeekCost ? 'foodPlan.checkingPrices' : 'foodPlan.checkPrices') | translate }}
             </button>
         </div>
     </header>
 
-    <div class="alert alert-{{ groceryFeedbackType }} food-plan-feedback" *ngIf="groceryFeedbackMessage" role="alert">{{ groceryFeedbackMessage }}</div>
+    <div class="alert alert-{{ groceryFeedbackType }} food-plan-feedback" *ngIf="groceryFeedbackMessage" role="alert">{{ groceryFeedbackMessage | translate }}</div>
 
+    <div class="alert alert-danger" role="alert" *ngIf="planFailed">
+        {{ 'reliability.planFailed' | translate }}
+        <button type="button" class="btn btn-outline-secondary" (click)="loadEntries()">{{ 'reliability.retry' | translate }}</button>
+    </div>
+    <div class="alert alert-warning" role="alert" *ngIf="recipesFailed && !showRecipeSelectionModal">
+        {{ 'recipe.unableToLoad' | translate }}
+        <button type="button" class="btn btn-outline-secondary" (click)="loadRecipes()">{{ 'reliability.retry' | translate }}</button>
+    </div>
+    <p *ngIf="weekReady">{{ 'reliability.weekHint' | translate }}</p>
     <section class="food-plan-panel" aria-labelledby="food-plan-add-heading">
         <div class="food-plan-panel-heading">
             <div>
@@ -90,26 +99,26 @@
                 <span>{{ 'foodPlan.notesLabel' | translate }}</span>
                 <input class="form-control" name="notes" type="text" [(ngModel)]="draft.notes" [placeholder]="'foodPlan.notesPlaceholder' | translate">
             </label>
-            <button type="submit" class="btn btn-brand food-plan-submit" [disabled]="saving || !draft.recipeId || !draft.plannedDate"><i class="fas fa-plus" aria-hidden="true"></i>{{ (saving ? 'foodPlan.saving' : 'foodPlan.addToPlan') | translate }}</button>
+            <button type="submit" class="btn btn-brand food-plan-submit" [disabled]="saving || loadingRecipes || recipesFailed || !draft.recipeId || !draft.plannedDate"><i class="fas fa-plus" aria-hidden="true"></i>{{ (saving ? 'foodPlan.saving' : 'foodPlan.addToPlan') | translate }}</button>
         </form>
-        <p class="food-plan-error" *ngIf="error">{{ error }}</p>
+        <p class="food-plan-error" *ngIf="error">{{ error | translate }}</p>
     </section>
 
-    <section class="food-plan-week" data-guide-target="food-plan-days" [attr.aria-label]="'foodPlan.weekAria' | translate">
+    <section *ngIf="!loading && !planFailed" class="food-plan-week" data-guide-target="food-plan-days" [attr.aria-label]="'foodPlan.weekAria' | translate">
         <article class="food-plan-day" *ngFor="let day of weekDays" [class.is-today]="isToday(day)" [class.is-selected]="isSelectedDay(day)" [class.has-entries]="entriesForDay(day).length > 0">
             <header>
                 <span>{{ formatDayName(day) }}</span>
                 <strong>{{ formatDayNumber(day) }}</strong>
                 <span class="food-plan-day-nutrition" *ngIf="getDayNutritionTotals(day).hasData">
-                    {{ 'foodPlan.dayNutritionSummary' | translate:{ calories: (getDayNutritionTotals(day).calories | number:'1.0-0'), protein: (getDayNutritionTotals(day).proteinGrams | number:'1.0-0') } }}
+                    {{ 'foodPlan.dayNutritionSummary' | translate:{ calories: (getDayNutritionTotals(day).calories | number:'1.0-0':locale), protein: (getDayNutritionTotals(day).proteinGrams | number:'1.0-0':locale) } }}
                 </span>
                 <button type="button" (click)="planForDay(day)" [attr.aria-label]="'foodPlan.planForDayAria' | translate"><i class="fas fa-plus" aria-hidden="true"></i></button>
             </header>
             <div class="food-plan-entry-list" *ngIf="entriesForDay(day).length > 0; else emptyDay">
                 <button type="button" class="food-plan-entry" *ngFor="let entry of entriesForDay(day); trackBy: trackEntry" (click)="openRecipe(entry)">
-                    <span class="food-plan-meal">{{ entry.mealSlot }}</span>
+                    <span class="food-plan-meal">{{ mealSlotLabels[entry.mealSlot] || entry.mealSlot }}</span>
                     <strong>{{ entry.recipe?.title || 'Recipe' }}</strong>
-                    <span class="food-plan-entry-servings">{{ entry.servings || 1 }} {{ 'foodPlan.servingsShortLabel' | translate }}</span>
+                    <span class="food-plan-entry-servings">{{ entry.servings || 1 }} {{ (entry.servings === 1 ? 'reliability.serving' : 'foodPlan.servingsShortLabel') | translate }}</span>
                     <span class="food-plan-entry-notes" *ngIf="entry.notes">{{ entry.notes }}</span>
                     <span class="food-plan-repeat-badge" *ngIf="entry.repeatWeekly"><i class="fas fa-redo" aria-hidden="true"></i>{{ 'foodPlan.weeklyBadge' | translate }}</span>
                     <i class="fas fa-times food-plan-remove" aria-hidden="true" (click)="removeEntry(entry); $event.stopPropagation()"></i>
@@ -124,5 +133,5 @@
         </article>
     </section>
 
-    <app-recipe-selection-modal [visible]="showRecipeSelectionModal" [recipes]="recipes" [selectedRecipeId]="draft.recipeId" (selected)="selectPlanRecipe($event)" (closed)="closeRecipeSelectionModal()"></app-recipe-selection-modal>
+    <app-recipe-selection-modal [visible]="showRecipeSelectionModal" [recipes]="recipes" [loading]="loadingRecipes" [failed]="recipesFailed" (retry)="loadRecipes()" [selectedRecipeId]="draft.recipeId" (selected)="selectPlanRecipe($event)" (closed)="closeRecipeSelectionModal()"></app-recipe-selection-modal>
 </main>

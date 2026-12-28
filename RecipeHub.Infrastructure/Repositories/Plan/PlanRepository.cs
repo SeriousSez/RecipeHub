@@ -26,8 +26,6 @@ namespace RecipeHub.Infrastructure.Repositories.Plan
             return await _recipeHubContext.PlannedRecipes
                 .Include(entry => entry.Recipe)
                     .ThenInclude(recipe => recipe.Creator)
-                .Include(entry => entry.Recipe)
-                    .ThenInclude(recipe => recipe.Image)
                 .FirstOrDefaultAsync(entry => entry.UserId == userId && entry.Id == id);
         }
 
@@ -37,8 +35,6 @@ namespace RecipeHub.Infrastructure.Repositories.Plan
                 .AsNoTracking()
                 .Include(entry => entry.Recipe)
                     .ThenInclude(recipe => recipe.Creator)
-                .Include(entry => entry.Recipe)
-                    .ThenInclude(recipe => recipe.Image)
                 .Where(entry => entry.UserId == userId &&
                     ((entry.PlannedDate >= start && entry.PlannedDate <= end) ||
                      (entry.RepeatWeekly && entry.PlannedDate <= end && (!entry.RepeatUntil.HasValue || entry.RepeatUntil.Value >= start))))

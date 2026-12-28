@@ -1,4 +1,6 @@
 import { configureComponentTest } from 'src/app/testing/component-test';
+import { HttpTestingController } from '@angular/common/http/testing';
+import { TranslateService } from '@ngx-translate/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 
 import { GroceryIngredientOffer, GroceryOfferSearchResponse } from 'src/app/shared/models/grocery-offer-search.interface';
@@ -11,9 +13,39 @@ describe('GroceryComponent', () => {
   beforeEach(configureComponentTest);
 
   beforeEach(() => {
+    // The guest snapshot can survive a previous spec in the same Karma browser.
+    localStorage.removeItem('recipehub-grocery-v2:guest');
     fixture = TestBed.createComponent(GroceryComponent);
     component = fixture.componentInstance;
     fixture.detectChanges();
+  });
+
+  afterEach(() => localStorage.removeItem('recipehub-grocery-v2:guest'));
+
+  it('keeps saved groceries visible through English and Danish selector and translation failures', () => {
+    const http = TestBed.inject(HttpTestingController);
+    component.groceryService.addIngredientsToList([{ name: 'Eggs', amount: 3, amountType: 'Piece', image: null, created: '2026-12-28', description: '' }]);
+    component.getIngredients(false);
+    const get = (path: string) => http.expectOne(req => req.url.includes(path));
+    get('getalllite?language=English').flush([]);
+    get('getallwithingredients?language=English').flush([{ id: 'a', title: 'Skillet' }]);
+    expect(component.recipes.length).toBe(1);
+    TestBed.inject(TranslateService).use('da');
+    get('getalllite?language=Danish').flush({}, { status: 500, statusText: 'Error' });
+    get('getallwithingredients?language=Danish').flush({}, { status: 500, statusText: 'Error' });
+    fixture.changeDetectorRef.markForCheck();
+    fixture.detectChanges();
+    expect(component.labelsFailed).toBeTrue();
+    expect(component.recipesFailed).toBeTrue();
+    expect(fixture.nativeElement.querySelector('.grocery-empty-state')).toBeNull();
+    expect(fixture.nativeElement.querySelector('.grocery-table').textContent).toContain('Eggs');
+    component.loadRecipes();
+    component.loadIngredientTranslations();
+    get('getallwithingredients?language=Danish').flush([{ id: 'a', title: 'Pande' }]);
+    get('getalllite?language=Danish').flush([{ name: 'Eggs', displayName: 'Æg' }]);
+    expect(component.recipes[0].title).toBe('Pande');
+    expect(component.getIngredientDisplayName(component.ingredients[0])).toBe('Æg');
+    expect(component.ingredients[0].amount).toBe(3);
   });
 
   it('should create', () => {

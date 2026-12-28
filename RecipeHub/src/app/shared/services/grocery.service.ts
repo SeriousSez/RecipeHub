@@ -11,91 +11,116 @@ import { Recipe } from 'src/app/recipe/models/recipe.interface';
 import { Ingredient } from 'src/app/recipe/models/ingredient.interface';
 import { GroceryPlan } from '../models/grocery-plan.interface';
 import { map } from 'rxjs/operators';
+import { ingredientIdentity, normalizedName, scaledIngredients, ServingRequest } from '../utils/servings';
 import { UserService } from './user.service';
 import { GroceryList } from '../models/grocery-list.interface';
 import { GroceryOfferSearchRequest, GroceryOfferSearchResponse } from '../models/grocery-offer-search.interface';
 
 @Injectable({ providedIn: 'root' })
 export class GroceryService extends BaseService {
-    private readonly recipeListStorageKey = 'recipehub-grocery-recipes';
-    private readonly ingredientListStorageKey = 'recipehub-grocery-ingredients';
-
-    baseUrl: string = '';
-    private httpOptions = {
-        headers: new HttpHeaders({
-            'Content-Type': 'application/json',
-            'Authorization': `Bearer ${localStorage.getItem('authToken')}`
-        })
-    };
-
-    private loggedIn = false;
-
+    private readonly legacyOwnerKey = 'recipehub-grocery-legacy-owner';
+    private owner = '';
+    private revision: string | null = null;
+    private migrated = false;
+    public legacyAvailable = false;
+    public storageError = false;
     public recipeList: Recipe[] = [];
     public ingredientList: Ingredient[] = [];
+    private readonly baseUrl: string;
 
-    constructor(private http: HttpClient, private configService: ConfigService, private userService: UserService) {
+    private get httpOptions() {
+        const token = localStorage.getItem('authToken');
+        return token ? { headers: new HttpHeaders({ Authorization: 'Bearer ' + token }) } : {};
+    }
+
+    constructor(private http: HttpClient, configService: ConfigService, private userService: UserService) {
         super();
-        this.loggedIn = !!localStorage.getItem('authToken');
         this.baseUrl = configService.getApiURI();
-        this.loadPersistedState();
+        this.reload();
+        userService.authStatus$?.subscribe(() => this.ensureOwner());
     }
 
-    private loadPersistedState() {
-        if (typeof localStorage === 'undefined') {
-            return;
-        }
-
-        try {
-            const savedRecipes = localStorage.getItem(this.recipeListStorageKey);
-            const savedIngredients = localStorage.getItem(this.ingredientListStorageKey);
-
-            this.recipeList = savedRecipes ? JSON.parse(savedRecipes) as Recipe[] : [];
-            this.ingredientList = savedIngredients ? JSON.parse(savedIngredients) as Ingredient[] : [];
-            this.persistCompactRecipeState();
-        } catch {
-            this.recipeList = [];
-            this.ingredientList = [];
-        }
+    private get key() {
+        return 'recipehub-grocery-v2:' + (this.owner || 'guest');
     }
 
-    private persistCompactRecipeState() {
-        if (typeof localStorage === 'undefined') {
-            return;
-        }
-
-        const compactRecipes = this.recipeList.map(recipe => ({
-            id: recipe.id,
-            title: recipe.title,
-            creator: recipe.creator
-        }));
-
-        try {
-            localStorage.setItem(this.recipeListStorageKey, JSON.stringify(compactRecipes));
-        } catch {
-            localStorage.removeItem(this.recipeListStorageKey);
-        }
+    private currentOwner() {
+        return this.userService.isAuthenticated?.() === false ? '' : this.userService.getUserId();
     }
 
-    private persistState() {
-        if (typeof localStorage === 'undefined') {
-            return;
-        }
+    private ensureOwner() {
+        if (this.owner !== this.currentOwner()) this.reload();
+    }
 
-        this.persistCompactRecipeState();
+    private parseItems(items: Ingredient[]): Ingredient[] {
+        if (!Array.isArray(items) || items.some(item => !item?.name?.trim() || !Number.isFinite(item.amount) ||
+            typeof item.amountType !== 'string')) throw new Error('Invalid grocery data');
+        return items;
+    }
 
+    reload() {
+        this.owner = this.currentOwner();
+        this.recipeList = [];
+        this.ingredientList = [];
+        this.storageError = this.legacyAvailable = this.migrated = false;
         try {
-            localStorage.setItem(this.ingredientListStorageKey, JSON.stringify(this.ingredientList));
-        } catch {
-            const compactIngredients = this.ingredientList.map(ingredient => ({
-                ...ingredient,
-                description: '',
-                image: null
-            }));
-            try {
-                localStorage.setItem(this.ingredientListStorageKey, JSON.stringify(compactIngredients));
-            } catch {
-                localStorage.removeItem(this.ingredientListStorageKey);
+            this.revision = localStorage.getItem(this.key);
+            if (this.revision !== null) {
+                const state = JSON.parse(this.revision);
+                this.ingredientList = this.parseItems(state.ingredients);
+                if (!Array.isArray(state.recipes)) throw new Error('Invalid grocery data');
+                this.recipeList = state.recipes;
+                this.migrated = !!state.migrated;
             }
+            // Old lists have no owner. Never expose them to the next login automatically.
+            const claim = localStorage.getItem(this.legacyOwnerKey);
+            const legacy = localStorage.getItem('recipehub-grocery-ingredients');
+            this.legacyAvailable = !!this.owner && !this.migrated && (!claim || claim === this.owner)
+                && !!legacy && legacy !== '[]';
+        } catch {
+            this.storageError = true;
+        }
+    }
+
+    claimLegacyList(): boolean {
+        this.ensureOwner();
+        if (!this.legacyAvailable || this.storageError) return false;
+        try {
+            const claim = localStorage.getItem(this.legacyOwnerKey);
+            if (claim && claim !== this.owner) return false;
+            const items = this.parseItems(JSON.parse(localStorage.getItem('recipehub-grocery-ingredients') ?? 'null'));
+            const recipes = JSON.parse(localStorage.getItem('recipehub-grocery-recipes') ?? '[]');
+            if (!Array.isArray(recipes)) throw new Error('Invalid grocery data');
+            localStorage.setItem(this.legacyOwnerKey, this.owner);
+            const additions = recipes.filter((recipe: Recipe) => !this.isInGroceries(recipe));
+            return this.save([...this.ingredientList, ...items], [...this.recipeList, ...additions], true);
+        } catch {
+            this.storageError = true;
+            return false;
+        }
+    }
+
+    // One atomic browser write for ingredients, recipe references and the migration receipt.
+    // Keep both the last readable snapshot and the legacy keys intact on failure.
+    private save(ingredients: Ingredient[], recipes = this.recipeList, migrated = this.migrated): boolean {
+        if (this.storageError || this.owner !== this.currentOwner()) return false;
+        try {
+            if (localStorage.getItem(this.key) !== this.revision) throw new Error('List changed in another tab');
+            const state = JSON.stringify({
+                ingredients: this.parseItems(ingredients).map(item => ({ ...item, image: null })),
+                recipes: recipes.map(({ id, title, creator }) => ({ id, title, creator })),
+                migrated
+            });
+            localStorage.setItem(this.key, state);
+            this.revision = state;
+            this.ingredientList = ingredients;
+            this.recipeList = recipes;
+            this.migrated = migrated;
+            if (migrated) this.legacyAvailable = false;
+            return true;
+        } catch {
+            this.storageError = true;
+            return false;
         }
     }
 
@@ -142,144 +167,86 @@ export class GroceryService extends BaseService {
     }
 
     getRecipeList() {
+        this.ensureOwner();
         return this.recipeList;
     }
 
-    isInGroceries(recipe: Recipe) {
-        return this.recipeList.some(r => r.title == recipe.title && r.creator == recipe.creator);
-    }
-
     getIngredientList() {
+        this.ensureOwner();
         return this.ingredientList;
     }
 
-    private normalizeIngredientName(value: string | null | undefined): string {
-        return (value ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
+    private sameRecipe(left: Recipe, right: Recipe) {
+        return left.id && right.id ? left.id === right.id : left.title === right.title && left.creator === right.creator;
     }
 
-    private getIngredientIdentityKey(ingredient: Partial<Ingredient>): string {
-        const recipeKey = ingredient.sourceRecipeId ?? ingredient.sourceRecipeTitle ?? ingredient.sourceRecipeCreator ?? 'manual';
-        const nameKey = this.normalizeIngredientName(ingredient.name);
-        const unitKey = (ingredient.amountType ?? '').trim().toLowerCase();
-        return `${recipeKey}|${nameKey}|${unitKey}`;
+    isInGroceries(recipe: Recipe) {
+        return this.getRecipeList().some(item => this.sameRecipe(item, recipe));
     }
 
-    toggleRecipeToList(recipe: Recipe) {
-        if (this.recipeList.some(r => r.title == recipe.title && r.creator == recipe.creator)) {
-            this.removeRecipeFromList(recipe);
-        } else {
-            this.addRecipeToList(recipe);
-        }
-
-        this.persistState();
+    toggleRecipeToList(recipe: Recipe, servings?: number) {
+        return this.isInGroceries(recipe) ? this.removeRecipeFromList(recipe) : this.addRecipeToList(recipe, servings);
     }
 
-    addRecipeToList(recipe: Recipe) {
-        if (!this.recipeList.some(r => r.title == recipe.title && r.creator == recipe.creator)) {
-            this.recipeList.push(recipe);
-        }
+    addRecipes(recipes: Recipe[]) {
+        const additions = recipes.filter(recipe => !this.isInGroceries(recipe));
+        if (additions.some(recipe => !recipe.ingredients?.length)) return false;
+        const items = additions.flatMap(recipe => scaledIngredients({ recipe }));
+        return this.save([...this.ingredientList, ...items], [...this.recipeList, ...additions]);
+    }
 
-        this.addIngredientsFromRecipeToList(recipe);
-        this.persistState();
+    addRecipeToList(recipe: Recipe, servings?: number) {
+        if (this.isInGroceries(recipe)) return true;
+        const items = scaledIngredients({ recipe, servings });
+        return items.length > 0 && this.save([...this.ingredientList, ...items], [...this.recipeList, recipe]);
+    }
+
+    importWeek(week: string, requests: ServingRequest[]): boolean {
+        this.ensureOwner();
+        if (!requests.length || requests.some(request => !request.recipe?.ingredients?.length)) return false;
+        const other = this.ingredientList.filter(item => item.sourceWeek !== week);
+        const additions = requests.flatMap(scaledIngredients).map(item => ({ ...item, sourceWeek: week }));
+        return this.save([...other, ...additions]);
     }
 
     addIngredientsToList(ingredients: Ingredient[]) {
-        ingredients.forEach(ingredient => {
-            const targetKey = this.getIngredientIdentityKey(ingredient);
-            const listIngredient = this.ingredientList.find(i => this.getIngredientIdentityKey(i) === targetKey);
-
-            if (listIngredient) {
-                this.ingredientList[this.ingredientList.indexOf(listIngredient)].amount = ingredient.amount + listIngredient.amount;
-            } else {
-                this.ingredientList.push(ingredient);
-            }
-        });
-
-        this.persistState();
+        const items = [...this.getIngredientList()];
+        for (const ingredient of ingredients) {
+            const index = items.findIndex(item => !item.sourceWeek && !item.sourceRecipeId && !item.sourceRecipeTitle &&
+                ingredientIdentity(item) === ingredientIdentity(ingredient) &&
+                normalizedName(item.amountType) === normalizedName(ingredient.amountType));
+            if (index < 0) items.push(ingredient);
+            else items[index] = { ...items[index], amount: items[index].amount + ingredient.amount };
+        }
+        return this.save(items);
     }
 
-    updateIngredientInList(ingredient: Ingredient, updatedIngredient: Ingredient) {
-        const index = this.ingredientList.indexOf(ingredient);
-        if (index < 0) {
-            return ingredient;
-        }
-
-        Object.assign(ingredient, updatedIngredient);
-        this.persistState();
-        return ingredient;
+    updateIngredientInList(ingredient: Ingredient, updated: Ingredient) {
+        const items = this.getIngredientList().map(item => item === ingredient ? updated : item);
+        return this.save(items) ? updated : ingredient;
     }
 
     addIngredientsFromRecipeToList(recipe: Recipe) {
-        recipe.ingredients.forEach(ingredient => {
-            const recipeIngredient: Ingredient = {
-                ...ingredient,
-                sourceRecipeId: recipe.id,
-                sourceRecipeTitle: recipe.title,
-                sourceRecipeCreator: recipe.creator
-            };
-
-            const listIngredient = this.ingredientList.find(item =>
-                this.normalizeIngredientName(item.name) === this.normalizeIngredientName(ingredient.name) &&
-                (item.amountType ?? '').toLowerCase() === (ingredient.amountType ?? '').toLowerCase() &&
-                (item.sourceRecipeId ?? item.sourceRecipeTitle ?? item.sourceRecipeCreator ?? 'manual') ===
-                (recipe.id ?? recipe.title ?? recipe.creator ?? 'manual'));
-
-            if (listIngredient) {
-                this.ingredientList[this.ingredientList.indexOf(listIngredient)].amount = ingredient.amount + listIngredient.amount;
-                return;
-            }
-
-            this.ingredientList.push(recipeIngredient);
-        });
-
-        this.persistState();
-    }
-
-    handleIngredientsOnRecipeRemoval(recipe: Recipe) {
-        recipe.ingredients.forEach(ingredient => {
-            const listIngredient = this.ingredientList.find(i =>
-                this.normalizeIngredientName(i.name) === this.normalizeIngredientName(ingredient.name) &&
-                (i.amountType ?? '').toLowerCase() === (ingredient.amountType ?? '').toLowerCase() &&
-                (i.sourceRecipeId ?? i.sourceRecipeTitle ?? i.sourceRecipeCreator ?? 'manual') ===
-                (recipe.id ?? recipe.title ?? recipe.creator ?? 'manual'));
-
-            if (listIngredient) {
-                const index = this.ingredientList.indexOf(listIngredient);
-                this.ingredientList[index].amount = listIngredient.amount - ingredient.amount;
-
-                if (this.ingredientList[index].amount == 0) {
-                    this.ingredientList.splice(index, 1);
-                }
-            }
-        });
+        return this.save([...this.getIngredientList(), ...scaledIngredients({ recipe })]);
     }
 
     clearRecipeList() {
-        this.recipeList = [];
-        this.ingredientList = [];
-        this.persistState();
+        this.ensureOwner();
+        return this.save([], []);
     }
 
     removeRecipeFromList(recipe: Recipe) {
-        const index = this.recipeList.findIndex(item => item.title === recipe.title && item.creator === recipe.creator);
-        if (index > -1) {
-            this.recipeList.splice(index, 1);
-            this.ingredientList = this.ingredientList.filter(item => {
-                const itemRecipeKey = item.sourceRecipeId ?? item.sourceRecipeTitle ?? item.sourceRecipeCreator ?? 'manual';
-                const recipeKey = recipe.id ?? recipe.title ?? recipe.creator ?? 'manual';
-                return itemRecipeKey !== recipeKey;
-            });
-        }
-
-        this.persistState();
+        const recipes = this.getRecipeList().filter(item => !this.sameRecipe(item, recipe));
+        const items = this.ingredientList.filter(item => item.sourceWeek || !(item.sourceRecipeId && recipe.id
+            ? item.sourceRecipeId === recipe.id
+            : item.sourceRecipeTitle === recipe.title && item.sourceRecipeCreator === recipe.creator));
+        return this.save(items, recipes);
     }
 
     removeIngredientFromList(ingredient: Ingredient) {
-        var index = this.ingredientList.indexOf(ingredient, 0);
-        if (index > -1) {
-            this.ingredientList.splice(index, 1);
-        }
-
-        this.persistState();
+        const items = this.getIngredientList().filter(item => item !== ingredient);
+        const recipes = this.recipeList.filter(recipe => items.some(item => !item.sourceWeek &&
+            (item.sourceRecipeId ? item.sourceRecipeId === recipe.id : item.sourceRecipeTitle === recipe.title)));
+        return this.save(items, recipes);
     }
 }

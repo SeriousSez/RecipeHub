@@ -21,6 +21,20 @@ describe('OverviewComponent', () => {
     http.expectOne(req => req.url.includes('/recipe/paged?')).flush({ items: [], totalCount: 0 });
   });
 
+  it('stops a failed pantry match until the user retries', fakeAsync(() => {
+    component.pantryIngredients = 'eggs';
+    component.getRecipes();
+    http.expectOne(r => r.url.includes('/recipe/paged?')).flush({ items: [], totalCount: 0 });
+    http.expectOne(r => r.url.includes('/recipe/getallwithingredients')).flush({}, { status: 500, statusText: 'Error' });
+    tick(60000);
+    http.expectNone(r => r.url.includes('/recipe/'));
+    expect(component.matchingFailed).toBeTrue();
+    component.togglePantryMatches();
+    http.expectOne(r => r.url.includes('/recipe/getallwithingredients')).flush([]);
+    expect(component.matchingFailed).toBeFalse();
+    fixture.destroy();
+  }));
+
   it('should create', () => {
     expect(component).toBeTruthy();
   });

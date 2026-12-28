@@ -1,4 +1,22 @@
 {
+    "reliability": {
+        "serving": "portion",
+        "available": "tilgængelig opskrift",
+        "retry": "Prøv igen",
+        "matchFailed": "Kunne ikke finde opskrifter til dit spisekammer.",
+        "planFailed": "Kunne ikke hente din madplan.",
+        "saveFailed": "Kunne ikke gemme måltidet.",
+        "removeFailed": "Kunne ikke fjerne måltidet.",
+        "storageFailed": "Kunne ikke læse eller gemme listen i denne browser. Tjek ledig plads, eller hent listen igen.",
+        "labelsFailed": "Ingrediensnavne kunne ikke oversættes. De gemte navne vises.",
+        "legacy": "Denne browser har en ældre liste uden en konto. Tilføj kun varerne, hvis listen er din. Originalen bliver på denne enhed.",
+        "claim": "Tilføj min gamle liste",
+        "weekHint": "Hvis du tilføjer ugen igen, erstattes den tidligere import og dine ændringer til de varer. Manuelt tilføjede varer bevares.",
+        "weekAdded": "Indkøbslisten er opdateret for denne uge.",
+        "weekFallback": "Ugen er tilføjet. Ved uklart antal portioner blev hele opskriften brugt pr. portion.",
+        "priceNote": "Anslået pris for de anvendte mængder. Kun tilbud med en passende enhedsangivelse er medregnet.",
+        "directFailed": "Kunne ikke tilføje opskriften. Tjek ingredienserne og browserens lagerplads."
+    },
     "nav": {
         "recipes": "Opskrifter",
         "dashboard": "Dashboard",

@@ -1,4 +1,22 @@
 {
+    "reliability": {
+        "serving": "serving",
+        "available": "recipe available",
+        "retry": "Retry",
+        "matchFailed": "Could not match recipes to your pantry.",
+        "planFailed": "Could not load your food plan.",
+        "saveFailed": "Could not save this meal.",
+        "removeFailed": "Could not remove this meal.",
+        "storageFailed": "Could not read or save the list in this browser. Check storage space or reload the latest list.",
+        "labelsFailed": "Ingredient names could not be translated. Saved names are shown.",
+        "legacy": "This browser has an older list without an account. Add its items once only if the list belongs to you. The original stays on this device.",
+        "claim": "Add my old list",
+        "weekHint": "Adding the week again replaces its previous import, including edits to those rows. Manual items stay on the list.",
+        "weekAdded": "Groceries updated for this week.",
+        "weekFallback": "Week added. For recipes with no clear yield, one batch was counted per serving.",
+        "priceNote": "Estimated cost of the amounts used. Only offers with a compatible pack size are included.",
+        "directFailed": "Could not add this recipe. Check its ingredients and your browser storage."
+    },
     "nav": {
         "recipes": "Recipes",
         "dashboard": "Dashboard",

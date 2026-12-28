@@ -1,3 +1,4 @@
+import { pantryKey } from 'src/app/pantry/pantry.service';
 import { Component, OnInit } from '@angular/core';
 import { Router } from '@angular/router';
 import { Subscription } from 'rxjs';
@@ -86,7 +87,7 @@ export class HomeComponent implements OnInit {
       return;
     }
 
-    const pantryValue = localStorage.getItem('recipehub-pantry-ingredients') ?? '';
+    const pantryValue = localStorage.getItem(pantryKey('ingredients', this.userService.getUserId?.())) ?? '';
     this.pantryIngredientCount = pantryValue
       .split(',')
       .map(item => item.trim())

@@ -7,8 +7,8 @@
     </div>
 
     <div class="grocery-hero-actions">
-      <button class="btn btn-brand-alt" type="button" [disabled]="loadingRecipes || addingRecipeToList" (click)="openRecipeSelectionModal()">
-        <i class="fas" [ngClass]="loadingRecipes || addingRecipeToList ? 'fa-spinner fa-spin' : 'fa-th-large'" aria-hidden="true"></i>
+      <button class="btn btn-brand-alt" type="button" [disabled]="loadingRecipes" (click)="openRecipeSelectionModal()">
+        <i class="fas" [ngClass]="loadingRecipes ? 'fa-spinner fa-spin' : 'fa-th-large'" aria-hidden="true"></i>
         {{ 'grocery.addRecipe' | translate }}
       </button>
       <button class="btn btn-brand-secondary" type="button" (click)="openAddIngredient()">{{ 'grocery.addIngredient' | translate }}</button>
@@ -18,7 +18,7 @@
       </button>
     </div>
 
-    <div class="grocery-stats">
+    <div *ngIf="!groceryService.storageError && !groceryService.legacyAvailable && (hasIngredients || (!labelsFailed && !recipesFailed && !loadingRecipes && !translatingLocalIngredients))" class="grocery-stats">
       <div class="stat-card">
         <span class="stat-value">{{ ingredientCount }}</span>
         <span class="stat-label">{{ 'grocery.statIngredients' | translate }}</span>
@@ -34,6 +34,30 @@
     </div>
   </section>
 
+  @if (groceryService.storageError) {
+    <div class="alert alert-danger" role="alert">
+      {{ 'reliability.storageFailed' | translate }}
+      <button type="button" class="btn btn-outline-secondary" (click)="reloadList()">{{ 'reliability.retry' | translate }}</button>
+    </div>
+  } @else if (groceryService.legacyAvailable) {
+    <div class="alert alert-info" role="status">
+      {{ 'reliability.legacy' | translate }}
+      <button type="button" class="btn btn-outline-secondary" (click)="claimLegacyList()">{{ 'reliability.claim' | translate }}</button>
+    </div>
+  }
+  @if (addFailed) { <div class="alert alert-danger" role="alert">{{ 'reliability.directFailed' | translate }}</div> }
+  @if (labelsFailed) {
+    <div class="alert alert-warning" role="alert">
+      {{ 'reliability.labelsFailed' | translate }}
+      <button type="button" class="btn btn-outline-secondary" (click)="loadIngredientTranslations()">{{ 'reliability.retry' | translate }}</button>
+    </div>
+  }
+  @if (recipesFailed && !showRecipeSelectionModal) {
+    <div class="alert alert-warning" role="alert">
+      {{ 'recipe.unableToLoad' | translate }}
+      <button type="button" class="btn btn-outline-secondary" (click)="loadRecipes()">{{ 'reliability.retry' | translate }}</button>
+    </div>
+  }
   @if (nearbyOfferErrorKey || nearbyOfferResults) {
   <section class="grocery-offers-panel" aria-labelledby="nearby-offers-heading">
     <div class="grocery-offers-header">
@@ -288,13 +312,13 @@
       </thead>
       @if (viewMode === 'all') {
       <tbody>
-        @for (ingredient of consolidatedIngredients; track ingredient.name + ingredient.amountType) {
+        @for (ingredient of consolidatedIngredients; track ingredient) {
         <tr class="clickable" [class.is-selected]="isIngredientSelected(ingredient)">
           <th scope="row">
             <input class="form-check-input me-1 cursor-pointer" type="checkbox" [checked]="isIngredientSelected(ingredient)" (click)="$event.stopPropagation(); toggleIngredientSelected(ingredient)">
           </th>
-          <td>@if (translatingLocalIngredients) { <span class="grocery-translation-skeleton" aria-label="Loading translation"></span> } @else { {{ getIngredientDisplayName(ingredient) }} }</td>
-          <td>{{ ingredient.amount }} {{ ingredient.amountType }}</td>
+          <td>{{ getIngredientDisplayName(ingredient) }}</td>
+          <td>{{ ingredient.amount | number:'1.0-6':locale }} {{ unitLabel(ingredient) }}</td>
           <td>{{ displayDateOnly(ingredient.created) }}</td>
           <td class="grocery-row-action">
             <button type="button" (click)="$event.stopPropagation(); removeIngredient(ingredient)" [attr.aria-label]="('grocery.removeIngredient' | translate) + ': ' + getIngredientDisplayName(ingredient)" [title]="'grocery.removeIngredient' | translate">
@@ -339,9 +363,8 @@
             </div>
           </td>
           } @else {
-          <td>@if (translatingLocalIngredients) { <span class="grocery-translation-skeleton" aria-label="Loading translation"></span> } @else { {{
-            getIngredientDisplayName(ingredient) }} }</td>
-          <td>{{ingredient.amount}} {{ingredient.amountType}}</td>
+          <td>{{ getIngredientDisplayName(ingredient) }}</td>
+          <td>{{ ingredient.amount | number:'1.0-6':locale }} {{ unitLabel(ingredient) }}</td>
           }
           <td>
             {{displayDateOnly(ingredient.created)}}
@@ -384,14 +407,16 @@
       }
     </table>
   </section>
-  } @else {
+  } @else if (loadingRecipes || translatingLocalIngredients) {
+    <p role="status">{{ 'recipe.loading' | translate }}</p>
+  } @else if (!groceryService.storageError && !groceryService.legacyAvailable && !labelsFailed && !recipesFailed) {
   <section class="grocery-empty-state">
     <div class="empty-badge">{{ 'grocery.emptyBadge' | translate }}</div>
     <h2 class="mt-3 mb-2">{{ 'grocery.emptyHeading' | translate }}</h2>
     <p class="mb-4">{{ 'grocery.emptyDescription' | translate }}</p>
     <div class="grocery-empty-actions">
-      <button class="btn btn-brand-alt" type="button" [disabled]="loadingRecipes || addingRecipeToList" (click)="openRecipeSelectionModal()">
-        <i class="fas" [ngClass]="loadingRecipes || addingRecipeToList ? 'fa-spinner fa-spin' : 'fa-th-large'" aria-hidden="true"></i>
+      <button class="btn btn-brand-alt" type="button" [disabled]="loadingRecipes" (click)="openRecipeSelectionModal()">
+        <i class="fas" [ngClass]="loadingRecipes ? 'fa-spinner fa-spin' : 'fa-th-large'" aria-hidden="true"></i>
         {{ 'grocery.addRecipe' | translate }}
       </button>
       <button class="btn btn-brand-secondary" type="button" (click)="openAddIngredient()">{{ 'grocery.addIngredient' | translate }}</button>
@@ -403,6 +428,6 @@
 <app-confirmation [visible]="confirmClearList" [title]="'grocery.clearList' | translate" [message]="'grocery.clearListConfirm' | translate" [confirmLabel]="'grocery.confirmClear' | translate" [cancelLabel]="'grocery.cancelClear' | translate" [danger]="true" (confirmed)="clearGroceryList()"
   (cancelled)="confirmClearList = false"></app-confirmation>
 
-<app-recipe-selection-modal [visible]="showRecipeSelectionModal" [recipes]="recipes" [selectedRecipeId]="selectedRecipeId" [loading]="addingRecipeToList" (selected)="addRecipeToGroceryList($event)" (closed)="closeRecipeSelectionModal()"></app-recipe-selection-modal>
+<app-recipe-selection-modal [visible]="showRecipeSelectionModal" [recipes]="recipes" [selectedRecipeId]="selectedRecipeId" [loading]="loadingRecipes" [failed]="recipesFailed" (retry)="loadRecipes()" (selected)="addRecipeToGroceryList($event)" (closed)="closeRecipeSelectionModal()"></app-recipe-selection-modal>
 
 <app-list-overlay [title]="groceryListOverlayTitle"></app-list-overlay>

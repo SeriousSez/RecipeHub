@@ -65,7 +65,7 @@ namespace RecipeHub.Api.Controllers
         [HttpGet("getalllite")]
         public async Task<IActionResult> GetAllLite(string language = "English")
         {
-            var ingredients = (await _ingredientService.GetAllLite())?.ToList();
+            var ingredients = (await _ingredientService.GetAllLite())?.Where(i => !string.IsNullOrWhiteSpace(i?.Name)).ToList();
             if (ingredients == null)
             {
                 _logger.LogError("Failed to fetch Ingredients (lite)!");
@@ -77,7 +77,7 @@ namespace RecipeHub.Api.Controllers
             foreach (var ingredient in ingredients)
             {
                 var canonicalName = ingredient.Name?.Trim();
-                ingredient.DisplayName = translatedNames != null && translatedNames.TryGetValue(canonicalName, out var displayName)
+                ingredient.DisplayName = translatedNames != null && translatedNames.TryGetValue(canonicalName, out var displayName) && !string.IsNullOrWhiteSpace(displayName)
                     ? displayName
                     : canonicalName ?? ingredient.Name;
             }

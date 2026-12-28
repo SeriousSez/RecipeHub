@@ -144,6 +144,13 @@
     @if (loading === false && loadError) {
     <p class="text-center">
       {{ 'recipe.unableToLoad' | translate }}
+      <button type="button" class="btn btn-outline-secondary" (click)="getRecipes()">{{ 'reliability.retry' | translate }}</button>
+    </p>
+    }
+    @if (matchingFailed && !loadError) {
+    <p class="alert alert-warning" role="alert">
+      {{ 'reliability.matchFailed' | translate }}
+      <button type="button" class="btn btn-outline-secondary" (click)="togglePantryMatches()">{{ 'reliability.retry' | translate }}</button>
     </p>
     }
 

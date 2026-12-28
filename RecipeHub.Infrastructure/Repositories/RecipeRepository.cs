@@ -33,6 +33,7 @@ namespace RecipeHub.Infrastructure.Repositories
         public async Task<Recipe> GetFull(Guid id)
         {
             var recipe = await _context.Recipes
+                .AsSplitQuery()
                 .Include(r => r.RecipeIngredients)
                     .ThenInclude(ri => ri.Ingredient)
                 .Include(r => r.Creator)
@@ -44,17 +45,15 @@ namespace RecipeHub.Infrastructure.Repositories
         public async Task<Recipe> GetFullByShortId(string shortId)
         {
             var normalized = (shortId ?? string.Empty).Replace("-", string.Empty).Trim();
-            if (normalized.Length == 0) return null;
+            if (normalized.Length != 8 || !normalized.All(Uri.IsHexDigit)) return null;
 
-            var matches = await _context.Recipes
-                .FromSqlInterpolated($"SELECT * FROM Recipes WHERE REPLACE(Id, '-', '') LIKE {normalized + "%"} LIMIT 2")
-                .Include(r => r.RecipeIngredients)
-                    .ThenInclude(ri => ri.Ingredient)
-                .Include(r => r.Creator)
-                .Include(r => r.Image)
-                .ToListAsync();
-
-            return matches.Count == 1 ? matches[0] : null;
+            // Resolve legacy links before fetching the image and ingredient graph.
+            var ids = _context.Database.IsRelational()
+                ? await _context.Recipes.FromSqlInterpolated($"SELECT * FROM Recipes WHERE LEFT(Id, 8) = {normalized} LIMIT 2")
+                    .Select(r => r.Id).ToListAsync()
+                : await _context.Recipes.Where(r => r.Id.ToString().StartsWith(normalized.ToLower()))
+                    .Select(r => r.Id).Take(2).ToListAsync();
+            return ids.Count == 1 ? await GetFull(ids[0]) : null;
         }
 
         public async Task<Recipe> GetByTitle(string title)
@@ -66,6 +65,7 @@ namespace RecipeHub.Infrastructure.Repositories
         public async Task<Recipe> GetByTitleFull(string title)
         {
             var recipe = await _context.Recipes
+                .AsSplitQuery()
                 .Include(r => r.RecipeIngredients)
                     .ThenInclude(ri => ri.Ingredient)
                 .Include(r => r.Creator)
@@ -84,6 +84,7 @@ namespace RecipeHub.Infrastructure.Repositories
         public async Task<Recipe> GetByTitleAndCreatorFull(string title, string creator)
         {
             var recipe = await _context.Recipes
+                .AsSplitQuery()
                 .Include(r => r.RecipeIngredients)
                     .ThenInclude(ri => ri.Ingredient)
                 .Include(r => r.Creator)
@@ -105,15 +106,10 @@ namespace RecipeHub.Infrastructure.Repositories
             return recipes;
         }
 
-        public async Task<IEnumerable<Recipe>> GetAllByCreatorId(string creatorId)
+        public async Task<IEnumerable<Recipe>> GetAllByCreatorId(string creatorId, bool includeImage = true)
         {
-            var recipes = await _context.Recipes
-                .AsNoTracking()
-                .Where(r => EF.Property<string>(r, "CreatorId") == creatorId)
-                .Include(r => r.Image)
-                .ToListAsync();
-
-            return recipes;
+            var recipes = _context.Recipes.AsNoTracking().Where(r => EF.Property<string>(r, "CreatorId") == creatorId);
+            return await (includeImage ? recipes.Include(r => r.Image) : recipes).ToListAsync();
         }
 
         public async Task<IEnumerable<Recipe>> GetAllByCreatorFull(string creator)
@@ -132,7 +128,6 @@ namespace RecipeHub.Infrastructure.Repositories
             var recipes = await _context.Recipes
                 .AsNoTracking()
                 .Include(r => r.Creator)
-                .Include(r => r.Image)
                 .ToListAsync();
             return recipes;
         }
@@ -145,7 +140,6 @@ namespace RecipeHub.Infrastructure.Repositories
                 .Include(r => r.RecipeIngredients)
                     .ThenInclude(ri => ri.Ingredient)
                 .Include(r => r.Creator)
-                .Include(r => r.Image)
                 .ToListAsync();
             return recipes;
         }

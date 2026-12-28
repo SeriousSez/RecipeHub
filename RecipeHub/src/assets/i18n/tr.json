@@ -1,4 +1,22 @@
 {
+    "reliability": {
+        "serving": "porsiyon",
+        "available": "tarif mevcut",
+        "retry": "Tekrar dene",
+        "matchFailed": "Kilerinize uygun tarifler yüklenemedi.",
+        "planFailed": "Yemek planınız yüklenemedi.",
+        "saveFailed": "Öğün kaydedilemedi.",
+        "removeFailed": "Öğün kaldırılamadı.",
+        "storageFailed": "Liste bu tarayıcıda okunamadı veya kaydedilemedi. Depolama alanını kontrol edin veya listeyi yeniden yükleyin.",
+        "labelsFailed": "Malzemeler çevrilemedi. Kayıtlı adlar gösteriliyor.",
+        "legacy": "Bu tarayıcıda bir hesaba bağlı olmayan eski bir liste var. Yalnızca size aitse ekleyin. Orijinal liste bu cihazda kalır.",
+        "claim": "Eski listemi ekle",
+        "weekHint": "Haftayı tekrar eklemek önceki aktarımın ve bu satırlardaki değişikliklerin yerini alır. Elle eklenenler korunur.",
+        "weekAdded": "Bu haftanın alışveriş listesi güncellendi.",
+        "weekFallback": "Hafta eklendi. Porsiyon sayısı belirsiz tariflerde her porsiyon için tam tarif kullanıldı.",
+        "priceNote": "Kullanılan miktarların tahmini maliyeti. Yalnızca uyumlu paket boyutu olan teklifler dahildir.",
+        "directFailed": "Tarif eklenemedi. Malzemeleri ve tarayıcı depolama alanını kontrol edin."
+    },
     "nav": {
         "recipes": "Tarifler",
         "dashboard": "Kontrol Paneli",

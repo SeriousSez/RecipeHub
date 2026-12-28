@@ -1,7 +1,7 @@
 import { DatePipe } from '@angular/common';
 import { ActivatedRoute, Router } from '@angular/router';
 import { TranslateService } from '@ngx-translate/core';
-import { of, Subject } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 import { LanguageService } from 'src/app/shared/services/language.service';
 import { Recipe } from '../models/recipe.interface';
 import { RecipeComponent } from './recipe.component';
@@ -46,6 +46,26 @@ describe('Recipe reader localization', () => {
   });
 
   afterEach(() => component.ngOnDestroy());
+
+  it('resolves an old colliding prefix by a unique slug and retries a failed detail without guessing', () => {
+    const id = '08df64e7-2222-4444-8888-222222222222';
+    const api = (component as any).recipeService;
+    component.utilityService.toSlug = (title: string) => title.toLowerCase();
+    component.recipeId = '08df64e7';
+    component.title = 'skillet';
+    api.getRecipeById = jasmine.createSpy().and.callFake((key: string) =>
+      key === id ? of({ ...source, id, title: 'Skillet', language: 'English' }) : throwError(() => ({ status: 404 })));
+    const other = { titles: ['Chilli', 'Skillet'], id: '08df64e7-1111' };
+    api.getLegacyCandidates = () => of([other, { titles: ['Skillet'], id }]);
+    component.getRecipe();
+    expect(component.loadFailed).toBeTrue();
+    expect(api.getRecipeById).not.toHaveBeenCalled();
+    api.getLegacyCandidates = () => of([other, { titles: ['Skillet', 'Stegepande'], id }]);
+    component.title = 'stegepande';
+    component.getRecipe();
+    expect(component.recipe.id).toBe(id);
+    expect(component.loadFailed).toBeFalse();
+  });
 
   it('requests English for Danish originals and ignores late responses when switching', () => {
     expect(pending.has('English')).toBeTrue();

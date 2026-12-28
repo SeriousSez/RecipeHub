@@ -14,7 +14,7 @@ namespace RecipeHub.TranslationTests;
 public class RecipeImageTests
 {
     [Fact]
-    public async Task ImageRequestsReuseWarmListButNeverRebuildItAfterEviction()
+    public async Task ImagesLoadIndependentlyOfLightweightCatalogueAndNeverRebuildIt()
     {
         var builder = WebApplication.CreateBuilder();
         builder.Configuration.Sources.Clear();
@@ -33,12 +33,14 @@ public class RecipeImageTests
         db.Recipes.AddRange(first, second);
         await db.SaveChangesAsync();
 
-        await controller.GetAll();
+        var list = Assert.IsType<OkObjectResult>(await controller.GetAll());
+        var cards = Assert.IsAssignableFrom<IEnumerable<Domain.Responses.RecipeResponse>>(list.Value);
+        Assert.All(cards, card => Assert.Contains("/recipe/image/" + card.Id, card.Image.Url));
         first.Image.Url = "data:image/png;base64,Aw==";
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();
         var warm = Assert.IsType<FileContentResult>(await controller.GetRecipeImage(first.Id));
-        Assert.Equal(new byte[] { 1 }, warm.FileContents);
+        Assert.Equal(new byte[] { 3 }, warm.FileContents);
 
         cache.Remove("recipes:getall:v0");
         var cold = Assert.IsType<FileContentResult>(await controller.GetRecipeImage(first.Id));

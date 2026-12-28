@@ -1,3 +1,6 @@
+import { Subscription, timeout } from 'rxjs';
+import { consolidate, normalizedName } from '../../shared/utils/servings';
+import { recipeUnit } from '../../recipe/models/recipe-format';
 import { DatePipe } from '@angular/common';
 import { Component, ElementRef, OnInit, ViewChild } from '@angular/core';
 import { Router } from '@angular/router';
@@ -65,7 +68,7 @@ export class GroceryComponent implements OnInit {
   confirmClearList: boolean = false;
   showRecipeSelectionModal: boolean = false;
   loadingRecipes: boolean = false;
-  addingRecipeToList: boolean = false;
+  addFailed = false;
   selectedRecipeId: string = '';
   recipes: Recipe[] = [];
   showAddIngredient: boolean = false;
@@ -87,41 +90,63 @@ export class GroceryComponent implements OnInit {
   public sortSetting: string = 'name';
   public ascending: boolean = true;
 
-  constructor(private groceryService: GroceryService, private ingredientService: IngredientService, private recipeService: RecipeService, private datepipe: DatePipe, private router: Router, private translateService: TranslateService, private pantryService: PantryService, private userService: UserService) { }
+  recipesFailed = false;
+  labelsFailed = false;
+  private labelsRequest?: Subscription;
+  private localRequest?: Subscription;
+  private recipesRequest?: Subscription;
+  private languageSubscription?: Subscription;
+  private authSubscription?: Subscription;
+
+  constructor(public groceryService: GroceryService, private ingredientService: IngredientService, private recipeService: RecipeService, private datepipe: DatePipe, private router: Router, private translateService: TranslateService, private pantryService: PantryService, private userService: UserService) { }
 
   ngOnInit() {
-    this.getIngredients(false);
-    this.loadIngredientTranslations();
+    this.authSubscription = this.userService.authStatus$.subscribe(() => {
+      this.selectedIngredients = [];
+      this.nearbyOfferResults = null;
+      this.cancelEditingIngredient();
+      this.getIngredients(false);
+      this.loadIngredientTranslations();
+    });
     this.loadRecipes();
-    this.translateService.onLangChange.subscribe(() => {
+    this.languageSubscription = this.translateService.onLangChange.subscribe(() => {
       this.loadIngredientTranslations();
       this.loadRecipes();
     });
   }
 
+  ngOnDestroy() {
+    this.authSubscription?.unsubscribe();
+    this.languageSubscription?.unsubscribe();
+    this.labelsRequest?.unsubscribe();
+    this.localRequest?.unsubscribe();
+    this.recipesRequest?.unsubscribe();
+  }
+
+  reloadList() {
+    this.groceryService.reload();
+    this.selectedIngredients = [];
+    this.getIngredients(false);
+    this.loadIngredientTranslations();
+  }
+
+  claimLegacyList() {
+    this.groceryService.claimLegacyList();
+    this.getIngredients();
+  }
+
   getIngredients(refreshTranslations: boolean = true) {
     this.ingredients = this.groceryService.getIngredientList();
-    const summaries = new Map<string, GroceryIngredientSummary>();
-
-    this.ingredients.forEach(ingredient => {
-      const key = `${ingredient.name.trim().toLowerCase()}|${ingredient.amountType.trim().toLowerCase()}`;
-      const summary = summaries.get(key);
-      if (summary) {
-        summary.amount += ingredient.amount;
-        summary.sourceIngredients.push(ingredient);
-      } else {
-        summaries.set(key, {
-          ...ingredient,
-          sourceIngredients: [ingredient]
-        });
-      }
-    });
-
-    this.consolidatedIngredients = Array.from(summaries.values());
-    if (refreshTranslations) {
-      this.translateLocalIngredients();
-    }
+    this.consolidatedIngredients = consolidate(this.ingredients);
+    if (refreshTranslations) this.translateLocalIngredients();
   }
+
+  unitLabel(ingredient: Ingredient) {
+    if (ingredient.amountType === 'Piece' && this.locale !== 'en') return this.translateService.instant('pantry.units.Piece');
+    return recipeUnit(ingredient.amountType, this.translateService, ingredient.amount);
+  }
+
+  get locale() { return this.translateService.currentLang || 'en'; }
 
   private getRequestedLanguage(): string {
     const languageCode = this.translateService.currentLang || 'en';
@@ -129,6 +154,7 @@ export class GroceryComponent implements OnInit {
   }
 
   private translateLocalIngredients() {
+    this.localRequest?.unsubscribe();
     const language = this.getRequestedLanguage();
     if (language === 'English' || this.ingredients.length === 0) {
       this.translatingLocalIngredients = false;
@@ -136,16 +162,22 @@ export class GroceryComponent implements OnInit {
     }
 
     this.translatingLocalIngredients = true;
-    const names = this.ingredients.map(ingredient => ingredient.name);
+    const names = [...new Set(this.ingredients.map(ingredient => ingredient.name.trim())
+      .filter(name => !this.ingredientNameLabels[normalizedName(name)]))];
+    if (!names.length) {
+      this.translatingLocalIngredients = false;
+      return;
+    }
     const contexts = this.getIngredientContexts(this.ingredients);
-    this.ingredientService.translate(names, language, contexts).subscribe({
+    this.localRequest = this.ingredientService.translate(names, language, contexts).pipe(timeout(15000)).subscribe({
       next: translations => {
         Object.entries(translations ?? {}).forEach(([name, displayName]) => {
-          if (displayName) this.ingredientNameLabels[name.toLowerCase()] = displayName;
+          if (displayName?.trim()) this.ingredientNameLabels[normalizedName(name)] = displayName;
         });
         this.translatingLocalIngredients = false;
       },
       error: () => {
+        this.labelsFailed = true;
         this.translatingLocalIngredients = false;
       }
     });
@@ -154,7 +186,7 @@ export class GroceryComponent implements OnInit {
   getIngredientDisplayName(ingredient: Ingredient): string {
     const lookupKey = ingredient.name?.trim();
     if (!lookupKey) return ingredient.name;
-    return this.ingredientNameLabels[lookupKey.toLowerCase()] ?? ingredient.name;
+    return this.ingredientNameLabels[normalizedName(lookupKey)] ?? ingredient.name;
   }
 
   getIngredientDisplayNameByName(name: string): string {
@@ -165,19 +197,25 @@ export class GroceryComponent implements OnInit {
     return this.ingredientNameLabels[lookupKey.toLowerCase()] ?? name;
   }
 
-  private loadIngredientTranslations() {
+  loadIngredientTranslations() {
+    this.labelsRequest?.unsubscribe();
+    this.localRequest?.unsubscribe();
+    this.ingredientNameLabels = {};
+    this.ingredientOptionLabels = {};
+    this.labelsFailed = false;
+    this.translatingLocalIngredients = true;
     const requestedLanguage = this.getRequestedLanguage();
     const languageCode = this.translateService.currentLang || 'en';
 
-    this.ingredientService.getIngredientsLite(requestedLanguage).subscribe({
+    this.labelsRequest = this.ingredientService.getIngredientsLite(requestedLanguage).pipe(timeout(15000)).subscribe({
       next: ingredients => {
         const collator = new Intl.Collator(languageCode, { sensitivity: 'base', numeric: true });
-        const sortedIngredients = (ingredients ?? []).slice().sort((first, second) => collator.compare(
+        const sortedIngredients = (ingredients ?? []).filter(i => i?.name?.trim()).sort((first, second) => collator.compare(
           first.displayName ?? first.name,
           second.displayName ?? second.name
         ));
-        this.ingredientNameLabels = Object.fromEntries(sortedIngredients.map(ingredient => [ingredient.name.toLowerCase(), ingredient.displayName ?? ingredient.name]));
-        this.ingredientOptionLabels = Object.fromEntries(sortedIngredients.map(ingredient => [ingredient.name, ingredient.displayName ?? ingredient.name]));
+        this.ingredientNameLabels = Object.fromEntries(sortedIngredients.map(ingredient => [normalizedName(ingredient.name), ingredient.displayName?.trim() || ingredient.name]));
+        this.ingredientOptionLabels = Object.fromEntries(sortedIngredients.map(ingredient => [ingredient.name, ingredient.displayName?.trim() || ingredient.name]));
         this.ingredientOptions = sortedIngredients.map(ingredient => ingredient.name);
         this.translateLocalIngredients();
       },
@@ -185,16 +223,15 @@ export class GroceryComponent implements OnInit {
         this.ingredientNameLabels = {};
         this.ingredientOptionLabels = {};
         this.ingredientOptions = [];
-        this.translateLocalIngredients();
+        this.labelsFailed = true;
+        this.translatingLocalIngredients = false;
       }
     });
   }
 
   openRecipeSelectionModal() {
     this.showRecipeSelectionModal = true;
-    if (this.recipes.length === 0 && !this.loadingRecipes) {
-      this.loadRecipes();
-    }
+    this.addFailed = false;
   }
 
   closeRecipeSelectionModal() {
@@ -203,40 +240,36 @@ export class GroceryComponent implements OnInit {
   }
 
   addRecipeToGroceryList(recipe: Recipe) {
-    if (!recipe?.id || this.addingRecipeToList) return;
+    if (!recipe?.id) return;
 
-    this.addingRecipeToList = true;
-    this.selectedRecipeId = recipe.id;
-    this.recipeService.getRecipeById(recipe.id).pipe(finalize(() => this.addingRecipeToList = false)).subscribe({
-      next: selectedRecipe => {
-        this.groceryService.addRecipeToList(selectedRecipe);
-        this.getIngredients();
-        this.closeRecipeSelectionModal();
-      },
-      error: () => this.selectedRecipeId = ''
-    });
+    if (!this.groceryService.addRecipeToList(recipe)) {
+      this.addFailed = true;
+      this.closeRecipeSelectionModal();
+      return;
+    }
+    this.getIngredients();
+    this.closeRecipeSelectionModal();
   }
 
-  private loadRecipes() {
-    const languageCode = this.translateService.currentLang || 'en';
+  loadRecipes() {
+    this.recipesRequest?.unsubscribe();
     this.loadingRecipes = true;
-    this.recipeService.getRecipesPaged({
-      page: 1,
-      pageSize: 500,
-      sortBy: 'title',
-      ascending: true,
-      language: this.getRequestedLanguage()
-    }).pipe(finalize(() => this.loadingRecipes = false)).subscribe({
-      next: result => {
-        const collator = new Intl.Collator(languageCode, { sensitivity: 'base', numeric: true });
-        this.recipes = (result?.items ?? []).slice().sort((first, second) => collator.compare(first.title, second.title));
+    this.recipesFailed = false;
+    this.recipesRequest = this.recipeService.getRecipesWithIngredients(this.getRequestedLanguage()).subscribe({
+      next: recipes => {
+        const collator = new Intl.Collator(this.translateService.currentLang || 'en', { sensitivity: 'base', numeric: true });
+        this.recipes = recipes.slice().sort((a, b) => collator.compare(a.title ?? '', b.title ?? ''));
+        this.loadingRecipes = false;
       },
-      error: () => this.recipes = []
+      error: () => {
+        this.loadingRecipes = false;
+        this.recipesFailed = true;
+      }
     });
   }
 
   get ingredientCount() {
-    return this.ingredients.length;
+    return this.consolidatedIngredients.length;
   }
 
   get selectedIngredientCount() {
@@ -396,7 +429,7 @@ export class GroceryComponent implements OnInit {
       image: null
     };
 
-    this.groceryService.addIngredientsToList([ingredient]);
+    if (!this.groceryService.addIngredientsToList([ingredient])) return;
     this.getIngredients();
     this.draftIngredientName = '';
     this.draftIngredientAmount = null;
@@ -434,6 +467,7 @@ export class GroceryComponent implements OnInit {
     const originalIngredientName = originalIngredient.name;
     const updatedIngredient: Ingredient = {
       ...originalIngredient,
+      id: name === originalIngredient.name ? originalIngredient.id : undefined,
       name,
       amount: this.editIngredientAmount,
       amountType: this.editIngredientUnit
@@ -784,7 +818,7 @@ export class GroceryComponent implements OnInit {
   }
 
   displayDateOnly(created: string) {
-    return this.datepipe.transform(created, 'dd-MM-yyyy');
+    return !created || Number.isNaN(Date.parse(created)) ? '' : this.datepipe.transform(created, 'dd-MM-yyyy');
   }
 
   sort(sortSetting: string) {

@@ -85,6 +85,14 @@ jobs:
             --output ${{ env.PUBLISH_PATH }}
           echo "publish_path=${{ env.PUBLISH_PATH }}" >> $env:GITHUB_OUTPUT
 
+      - name: Reject private runtime files before archiving the API
+        shell: pwsh
+        run: |
+          $private = Get-ChildItem $env:PUBLISH_PATH -Recurse -Force -File |
+            Where-Object { $_.FullName -match '[\\/](App_Data|logs)[\\/]' -or
+              $_.Name -match '^appsettings\.(.*\.)?(local|Production)\.json$|\.(pfx|pem|key|db)$' }
+          if ($private) { throw "Private runtime files found in the API publish directory." }
+
       - name: Upload API artifact
         uses: actions/upload-artifact@v4
         with:
@@ -386,6 +394,7 @@ jobs:
           server-dir: /recipes.api/
           dangerous-clean-slate: false
           exclude: |
+            **/App_Data/**
             **/logs/**
             **/*.db
             **/*.db-shm
@@ -439,6 +448,7 @@ jobs:
           server-dir: /recipes.api/
           dangerous-clean-slate: false
           exclude: |
+            **/App_Data/**
             **/logs/**
             **/*.db
             **/*.db-shm
@@ -496,6 +506,46 @@ jobs:
               if ($i -eq $retries) { throw }
               Write-Host "Waiting $retryDelaySeconds seconds before attempt $($i + 1) of $retries..."
               Start-Sleep -Seconds $retryDelaySeconds
+            }
+          }
+
+      - name: Verify read-only API compatibility before releasing the web app
+        shell: pwsh
+        run: |
+          $api = ([uri]$env:API_HEALTH_URL).GetLeftPart([UriPartial]::Authority)
+          $origin = ([uri]$env:WEB_HEALTH_URL).GetLeftPart([UriPartial]::Authority)
+          function Read-RecipeHubResponse([string]$path) {
+            $response = Invoke-WebRequest "$api$path" -Headers @{ Origin = $origin } -TimeoutSec 30 -MaximumRedirection 0
+            if ($response.StatusCode -ne 200 -or $response.Headers['Access-Control-Allow-Origin'] -notcontains $origin) {
+              throw "Unexpected API response or missing web origin."
+            }
+            return $response
+          }
+          # Only use endpoints that read stored translations without queuing generation.
+          $catalogue = @((Read-RecipeHubResponse '/recipe/getall').Content | ConvertFrom-Json)
+          if (!$catalogue.Count) { throw "Empty catalogue." }
+          foreach ($language in 'English','Danish') {
+            $result = Read-RecipeHubResponse "/recipe/getallwithingredients?language=$language"
+            $items = @($result.Content | ConvertFrom-Json)
+            if (!$items.Count -or (Compare-Object @($catalogue.id) @($items.id)) -or
+                $result.Content -match 'data:image/' -or ($items | Where-Object { !$_.title -or $null -eq $_.ingredients })) {
+              throw "Unexpected $language recipe selector payload."
+            }
+          }
+          $groups = $catalogue | Group-Object { $_.id.Substring(0,8) } | Sort-Object Count -Descending
+          $group = $groups | Select-Object -First 1
+          $matchesForPrefix = @((Read-RecipeHubResponse "/recipe/legacy/$($group.Name)").Content | ConvertFrom-Json)
+          if (!$matchesForPrefix.Count -or (Compare-Object @($group.Group.id) @($matchesForPrefix.id))) {
+            throw "Legacy recipe lookup failed."
+          }
+          $photo = $catalogue | Where-Object { $_.image.url } | Select-Object -First 1
+          if ($photo) {
+            $path = "/recipe/image/$($photo.id)"
+            if (!$photo.image.url.StartsWith("$api${path}?v=")) { throw "Invalid versioned image URL." }
+            $image = Read-RecipeHubResponse ([uri]$photo.image.url).PathAndQuery
+            if (($image.Headers['Content-Type'] -join ',') -notlike 'image/*' -or
+                ($image.Headers['Cache-Control'] -join ',') -notmatch 'max-age=86400' -or !$image.RawContentLength) {
+              throw "Recipe image content or caching failed."
             }
           }
 
@@ -558,12 +608,19 @@ jobs:
           $retries = 5
           for ($i=1; $i -le $retries; $i++) {
             try {
-              $resp = Invoke-WebRequest -UseBasicParsing -TimeoutSec 10 -Uri $env:WEB_HEALTH_URL
-              if ($resp.StatusCode -ge 200 -and $resp.StatusCode -lt 500) {
-                Write-Host "✅ Web healthy (status $($resp.StatusCode))"
-                exit 0
+              $index = Get-Content (Join-Path $env:ANGULAR_DIST_PATH 'index.html') -Raw
+              $assets = [regex]::Matches($index, '(?:src|href)="([\w.-]+\.(?:css|js))"')
+              if (!$assets.Count) { throw "No application assets in web artifact." }
+              foreach ($file in @('index.html') + @($assets | ForEach-Object { $_.Groups[1].Value })) {
+                $url = if ($file -eq 'index.html') { [uri]$env:WEB_HEALTH_URL } else { [uri]::new([uri]$env:WEB_HEALTH_URL, $file) }
+                $resp = Invoke-WebRequest -TimeoutSec 20 -Uri $url -MaximumRedirection 0 -Headers @{ 'Cache-Control' = 'no-cache' }
+                $expected = (Get-FileHash (Join-Path $env:ANGULAR_DIST_PATH $file)).Hash
+                $resp.RawContentStream.Position = 0
+                $actual = (Get-FileHash -InputStream $resp.RawContentStream).Hash
+                if ($resp.StatusCode -ne 200 -or $actual -ne $expected) { throw "Hosted file mismatch for $file" }
               }
-              throw "Unexpected status code $($resp.StatusCode)"
+              Write-Host "Web index and entry assets match the release artifact."
+              exit 0
             } catch {
               Write-Host "Attempt $i failed: $_"
               if ($i -eq $retries) { throw }

@@ -1,3 +1,4 @@
+import { pantryKey } from 'src/app/pantry/pantry.service';
 import { Component, HostListener, OnInit } from '@angular/core';
 import { recipeDate } from '../models/recipe-format';
 import { Recipe } from '../models/recipe.interface';
@@ -7,7 +8,7 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { UserService } from 'src/app/shared/services/user.service';
 import { FavoriteService } from 'src/app/shared/services/favorite.service';
 import { Favorites } from 'src/app/shared/models/favorites.interface';
-import { forkJoin, Subscription, switchMap, timer } from 'rxjs';
+import { Subscription, switchMap, timer } from 'rxjs';
 import { Ingredient } from '../models/ingredient.interface';
 import { GroceryService } from 'src/app/shared/services/grocery.service';
 import { UserSettings } from 'src/app/account/models/user-settings.interface';
@@ -25,7 +26,7 @@ import { LanguageService } from 'src/app/shared/services/language.service';
 })
 export class OverviewComponent implements OnInit {
   public get locale(): string { return this.translateService.currentLang || 'en'; }
-  private readonly pantryStorageKey = 'recipehub-pantry-ingredients';
+  private get pantryStorageKey() { return pantryKey('ingredients', this.userService.getUserId?.()); }
   private readonly filterStorageKey = 'recipehub-overview-filters';
 
   public recipeList: Recipe[] = [];
@@ -66,7 +67,7 @@ export class OverviewComponent implements OnInit {
   }
 
   loadMore(): void {
-    if (this.loadingMore) {
+    if (this.loadError || this.loadingMore || this.loading) {
       return;
     }
 
@@ -259,6 +260,8 @@ export class OverviewComponent implements OnInit {
   public refreshing: boolean = false;
   public showRefreshIndicator: boolean = false;
   public loadingMore: boolean = false;
+  public matchingFailed = false;
+  private matchRequest?: Subscription;
   public matchingLoading: boolean = false;
   public loadError: boolean = false;
   private hasLoadedOnce: boolean = false;
@@ -306,8 +309,9 @@ export class OverviewComponent implements OnInit {
     this.settingsSubscription = this.userService.settings$.subscribe(settings => this.settings = settings);
     this.languageSubscription = this.translateService.onLangChange.subscribe(() => {
       this.translationRefresh?.unsubscribe();
+      this.matchRequest?.unsubscribe();
       this.matchingRecipes = null;
-      this.matchingLoading = false;
+      this.matchingFailed = this.matchingLoading = false;
       this.pageRequestSequence++;
       if (this.showPantryMatches && this.pantryIngredients.trim()) {
         this.loadMatchingRecipes(true);
@@ -373,6 +377,7 @@ export class OverviewComponent implements OnInit {
   }
 
   public updatePantryIngredients(value: string): void {
+    this.matchingFailed = false;
     this.pantryIngredients = value ?? '';
 
     if (typeof localStorage !== 'undefined') {
@@ -400,6 +405,7 @@ export class OverviewComponent implements OnInit {
     this.settingsSubscription?.unsubscribe();
     this.languageSubscription?.unsubscribe();
     this.queryParamsSubscription?.unsubscribe();
+    this.matchRequest?.unsubscribe();
     if (this.refreshIndicatorTimer) clearTimeout(this.refreshIndicatorTimer);
   }
 
@@ -478,7 +484,7 @@ export class OverviewComponent implements OnInit {
         this.loadingMore = false;
         this.persistFilterState();
 
-        if (reset && this.pantryIngredients.trim() && !this.matchingRecipes && !this.matchingLoading) {
+        if (reset && this.pantryIngredients.trim() && !this.matchingRecipes && !this.matchingLoading && !this.matchingFailed) {
           const activateWhenReady = this.activatePantryMatchesWhenReady;
           if (!activateWhenReady) {
             this.loading = false;
@@ -558,7 +564,7 @@ export class OverviewComponent implements OnInit {
     if (username.length == 0 || username == '' || username == null) return;
 
     this.favoriteService.get(username).subscribe((favorites: Favorites) => {
-      this.favoredRecipes = favorites.recipes;
+      this.favoredRecipes = favorites?.recipes ?? [];
     },
       error => {
         //this.notificationService.printErrorMessage(error);
@@ -568,10 +574,13 @@ export class OverviewComponent implements OnInit {
   addSelectedRecipesToGroceryList() {
     if (this.selectedRecipes.length === 0) return;
 
-    const selectedRecipeRequests = this.selectedRecipes.map(recipe => this.recipeService.getRecipe(recipe.title, recipe.creator));
-
-    forkJoin(selectedRecipeRequests).subscribe((fullRecipes: Recipe[]) => {
-      fullRecipes.forEach(recipe => this.groceryService.toggleRecipeToList(recipe));
+    const selected = this.selectedRecipes;
+    this.recipeService.getRecipesWithIngredients(this.getRecipeLanguage()).subscribe(recipes => {
+      const fullRecipes = recipes.filter(recipe => selected.some(card => card.id === recipe.id));
+      if (fullRecipes.length !== selected.length || !this.groceryService.addRecipes(fullRecipes)) {
+        this.showGroceryFeedback(this.translateService.instant('recipe.addToGroceriesError'), 'danger');
+        return;
+      }
       this.recipeList = this.groceryService.getRecipeList();
       const message = fullRecipes.length === 1
         ? this.translateService.instant('recipe.addedToGroceriesOne')
@@ -842,7 +851,9 @@ export class OverviewComponent implements OnInit {
     this.matchingLoading = true;
 
     const language = this.getRecipeLanguage();
-    this.recipeService.getRecipesWithIngredients(language).subscribe({
+    this.matchRequest?.unsubscribe();
+    this.matchingFailed = false;
+    this.matchRequest = this.recipeService.getRecipesWithIngredients(language).subscribe({
       next: recipes => {
         if (this.getRecipeLanguage() !== language) return;
         this.matchingRecipes = Array.isArray(recipes) ? recipes : [];
@@ -859,7 +870,7 @@ export class OverviewComponent implements OnInit {
         this.matchingLoading = false;
         this.showPantryMatches = false;
         this.loading = false;
-        this.applyFiltersAndSort();
+        this.matchingFailed = true;
       }
     });
   }

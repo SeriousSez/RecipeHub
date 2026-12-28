@@ -2,7 +2,7 @@ import { Injectable } from '@angular/core';
 import { Observable, throwError } from 'rxjs';
 import { map, switchMap } from 'rxjs/operators';
 import { Ingredient } from 'src/app/recipe/models/ingredient.interface';
-import { Recipe } from 'src/app/recipe/models/recipe.interface';
+import { consolidate, normalizedName, packFraction, scaledIngredients, ServingRequest } from '../utils/servings';
 import { GroceryCostEstimate, GroceryIngredientOffer, GroceryOfferSearchResponse } from '../models/grocery-offer-search.interface';
 import { GroceryService } from './grocery.service';
 
@@ -10,8 +10,8 @@ import { GroceryService } from './grocery.service';
 export class GroceryCostEstimatorService {
     constructor(private groceryService: GroceryService) { }
 
-    public estimateRecipes(recipes: Array<{ recipe: Recipe; servings?: number }>): Observable<GroceryCostEstimate | null> {
-        const ingredients = this.getUniqueIngredients(recipes);
+    public estimateRecipes(recipes: ServingRequest[]): Observable<GroceryCostEstimate | null> {
+        const ingredients = consolidate(recipes.flatMap(scaledIngredients));
         if (ingredients.length === 0) return throwError(() => new Error('No ingredients available.'));
 
         if (typeof navigator === 'undefined' || !navigator.geolocation) {
@@ -27,47 +27,42 @@ export class GroceryCostEstimatorService {
         }).pipe(
             map(position => ({ position, ingredients })),
             map(({ position, ingredients }) => this.groceryService.findNearbyOffers({
-                ingredientNames: ingredients.map(ingredient => ingredient.name),
+                ingredientNames: Array.from(new Set(ingredients.map(ingredient => ingredient.name.trim()))),
                 countryCode: this.getCountryCode(position.coords.latitude, position.coords.longitude),
                 latitude: position.coords.latitude,
                 longitude: position.coords.longitude,
                 radiusKm: 10,
                 shoppingPreference: 'balanced'
             })),
-            switchMap(request => request.pipe(map(response => this.toEstimate(response))))
+            switchMap(request => request.pipe(map(response => this.toEstimate(response, ingredients))))
         );
     }
 
-    private getUniqueIngredients(recipes: Array<{ recipe: Recipe; servings?: number }>): Ingredient[] {
-        const ingredients = new Map<string, Ingredient>();
-        recipes.forEach(item => (item.recipe.ingredients ?? []).forEach(ingredient => {
-            const key = ingredient.name.trim().toLowerCase();
-            if (key && !ingredients.has(key)) ingredients.set(key, ingredient);
-        }));
-        return Array.from(ingredients.values());
-    }
-
-    private toEstimate(response: GroceryOfferSearchResponse): GroceryCostEstimate | null {
+    public toEstimate(response: GroceryOfferSearchResponse, ingredients: Ingredient[]): GroceryCostEstimate | null {
         const groups = new Map<string, GroceryIngredientOffer[]>();
-        response.offers.forEach(offer => {
-            const key = offer.ingredientName.toLowerCase();
+        for (const offer of response.offers) {
+            const key = normalizedName(offer.ingredientName);
             groups.set(key, [...(groups.get(key) ?? []), offer]);
-        });
-        const offers = Array.from(groups.values()).map(items => items.find(item => item.price > 0 && !!item.currency?.trim())).filter((offer): offer is GroceryIngredientOffer => !!offer);
-        const currencies = new Set(offers.map(offer => offer.currency.trim().toUpperCase()));
-        if (offers.length === 0 || currencies.size !== 1) return null;
-
-        const total = offers.reduce((sum, offer) => sum + offer.price, 0);
-        const originalTotal = offers.reduce((sum, offer) => sum + (offer.originalPrice && offer.originalPrice > offer.price ? offer.originalPrice : offer.price), 0);
-        return {
-            currency: offers[0].currency,
-            total,
-            originalTotal,
-            savings: originalTotal - total,
-            coveredCount: offers.length,
-            totalCount: groups.size + response.unmatchedIngredients.length,
-            usesOldPrices: false
-        };
+        }
+        let total = 0, originalTotal = 0, coveredCount = 0, currency = '';
+        for (const item of ingredients) {
+            for (const offer of groups.get(normalizedName(item.name)) ?? []) {
+                if (!(offer.price > 0) || !offer.currency?.trim()) continue;
+                const fraction = packFraction(item, offer.productName);
+                if (fraction == null) continue;
+                const code = offer.currency.trim().toUpperCase();
+                if (currency && currency !== code) return null;
+                currency = code;
+                total += offer.price * fraction;
+                originalTotal += Math.max(offer.originalPrice ?? 0, offer.price) * fraction;
+                coveredCount++;
+                break;
+            }
+        }
+        return coveredCount ? {
+            currency, total, originalTotal, savings: originalTotal - total,
+            coveredCount, totalCount: ingredients.length, usesOldPrices: false
+        } : null;
     }
 
     private getCountryCode(latitude: number, longitude: number): 'DK' | 'EE' | 'TR' | 'NO' | 'SE' {

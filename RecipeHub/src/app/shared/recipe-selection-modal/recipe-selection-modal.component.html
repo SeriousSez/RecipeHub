@@ -6,7 +6,7 @@
             <p>{{ 'recipe.recipePickerKicker' | translate }}</p>
             <h3>{{ 'recipe.chooseRecipeTitle' | translate }}</h3>
         </div>
-        <span class="recipe-selection-count">{{ 'recipe.recipePickerCount' | translate:{ shown: filteredRecipes.length, total: recipes.length } }}</span>
+        <span *ngIf="!loading && !failed" class="recipe-selection-count">{{ 'recipe.recipePickerCount' | translate:{ shown: filteredRecipes.length, total: recipes.length } }}</span>
         <button type="button" class="recipe-selection-close" (click)="close()" [attr.aria-label]="'recipe.closeRecipePickerAria' | translate">
             <i class="fas fa-times" aria-hidden="true"></i>
         </button>
@@ -24,6 +24,12 @@
         <span></span>
     </div>
 
+    @if (failed) {
+    <div class="alert alert-danger" role="alert">
+        {{ 'recipe.unableToLoad' | translate }}
+        <button class="btn btn-outline-secondary" type="button" (click)="retry.emit()">{{ 'reliability.retry' | translate }}</button>
+    </div>
+    } @else if (!loading || recipes.length) {
     <div class="recipe-selection-grid" *ngIf="filteredRecipes.length > 0; else noRecipes">
         <button type="button" class="recipe-selection-card" *ngFor="let recipe of filteredRecipes; trackBy: trackRecipe" [class.is-selected]="recipe.id === selectedRecipeId" [class.is-loading]="loading && recipe.id === selectedRecipeId" [disabled]="loading" (click)="chooseRecipe(recipe)">
             <app-recipe-image class="recipe-selection-image" [src]="recipe.image?.url" [alt]="recipe.title"></app-recipe-image>
@@ -48,5 +54,6 @@
             <strong>{{ 'recipe.noRecipes' | translate }}</strong>
         </div>
     </ng-template>
+    }
 </section>
 }

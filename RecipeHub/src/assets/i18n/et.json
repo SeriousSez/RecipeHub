@@ -1,4 +1,22 @@
 {
+    "reliability": {
+        "serving": "portsjon",
+        "available": "retsept saadaval",
+        "retry": "Proovi uuesti",
+        "matchFailed": "Sahvri koostisosadele vastavaid retsepte ei leitud vea tõttu.",
+        "planFailed": "Toiduplaani laadimine ebaõnnestus.",
+        "saveFailed": "Toidukorda ei saanud salvestada.",
+        "removeFailed": "Toidukorda ei saanud eemaldada.",
+        "storageFailed": "Nimekirja lugemine või salvestamine ebaõnnestus. Kontrolli vaba ruumi või laadi nimekiri uuesti.",
+        "labelsFailed": "Koostisosi ei saanud tõlkida. Kuvatakse salvestatud nimed.",
+        "legacy": "Brauseris on varasem kontota nimekiri. Lisa tooted ainult siis, kui nimekiri on sinu oma. Algne nimekiri jääb sellesse seadmesse.",
+        "claim": "Lisa minu vana nimekiri",
+        "weekHint": "Nädala uuesti lisamine asendab eelmise impordi koos muudatustega. Käsitsi lisatud tooted jäävad alles.",
+        "weekAdded": "Selle nädala ostunimekiri on uuendatud.",
+        "weekFallback": "Nädal lisatud. Ebaselge portsjonite arvu puhul arvestati ühe portsjoni kohta terve retsept.",
+        "priceNote": "Kasutatud koguste hinnanguline hind. Arvesse lähevad vaid sobiva pakendisuurusega pakkumised.",
+        "directFailed": "Retsepti ei saanud lisada. Kontrolli koostisosi ja brauseri salvestusruumi."
+    },
     "nav": {
         "recipes": "Retseptid",
         "dashboard": "Töölaud",

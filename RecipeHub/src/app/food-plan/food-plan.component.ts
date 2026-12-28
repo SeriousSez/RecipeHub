@@ -1,7 +1,8 @@
 import { Component, OnDestroy, OnInit } from '@angular/core';
 import { Router } from '@angular/router';
-import { forkJoin, Subscription } from 'rxjs';
-import { finalize, map, switchMap } from 'rxjs/operators';
+import { Subscription, timeout } from 'rxjs';
+import { servingCount, ServingRequest, recipeYield } from '../shared/utils/servings';
+import { finalize } from 'rxjs/operators';
 import { TranslateService } from '@ngx-translate/core';
 import { Recipe } from '../recipe/models/recipe.interface';
 import { RecipeService } from '../recipe/services/recipe.service';
@@ -28,7 +29,12 @@ export class FoodPlanComponent implements OnInit, OnDestroy {
     public weekDays: Date[] = [];
     public loading = true;
     public saving = false;
-    public addingWeekToGroceries = false;
+    public planFailed = false;
+    public loadingRecipes = false;
+    public recipesFailed = false;
+    private entriesRequest?: Subscription;
+    private recipesRequest?: Subscription;
+    private priceRequest?: Subscription;
     public estimatingWeekCost = false;
     public weekCostEstimate: GroceryCostEstimate | null = null;
     public weekCostEstimateError = false;
@@ -39,7 +45,6 @@ export class FoodPlanComponent implements OnInit, OnDestroy {
     public draft: FoodPlanEntryRequest;
     private languageSubscription?: Subscription;
     private weekStart = this.getWeekStart(new Date());
-    private readonly weekCostEstimates = new Map<string, { estimate: GroceryCostEstimate | null; error: boolean }>();
 
     constructor(private foodPlanService: FoodPlanService, private recipeService: RecipeService, private userService: UserService, private groceryService: GroceryService, private router: Router, private utilityService: UtilityService, private languageService: LanguageService, private translateService: TranslateService, private groceryCostEstimator: GroceryCostEstimatorService) {
         this.draft = this.createDraft();
@@ -54,7 +59,12 @@ export class FoodPlanComponent implements OnInit, OnDestroy {
 
     public ngOnDestroy(): void {
         this.languageSubscription?.unsubscribe();
+        this.entriesRequest?.unsubscribe();
+        this.recipesRequest?.unsubscribe();
+        this.priceRequest?.unsubscribe();
     }
+
+    public get locale() { return this.languageService.getCurrentLanguage(); }
 
     public get weekLabel(): string {
         const end = new Date(this.weekStart);
@@ -74,31 +84,40 @@ export class FoodPlanComponent implements OnInit, OnDestroy {
         return this.getNutritionTotals(this.entriesForDay(day));
     }
 
-    public checkWeekPrices(): void {
-        if (this.estimatingWeekCost || this.entries.length === 0) return;
+    private weekRequests(): ServingRequest[] {
+        // An open tab can outlive its login. Never copy a previous account's meals.
+        const userId = this.userService.getUserId();
+        if (!userId || this.userService.isAuthenticated?.() === false || this.entries.some(e => e.userId !== userId)) return [];
+        const totals = new Map<string, ServingRequest>();
+        for (const entry of this.entries) {
+            const recipe = this.recipes.find(item => item.id === entry.recipeId);
+            if (!recipe?.ingredients?.length) return [];
+            const servings = (totals.get(recipe.id)?.servings ?? 0) + servingCount(entry.servings);
+            totals.set(recipe.id, { recipe, servings });
+        }
+        return Array.from(totals.values());
+    }
 
-        const weekKey = this.getWeekKey();
+    public get weekReady() {
+        return !this.loading && !this.planFailed && !this.loadingRecipes && !this.recipesFailed && this.entries.length > 0;
+    }
+
+    public checkWeekPrices(): void {
+        if (this.estimatingWeekCost || !this.weekReady) return;
+        const requests = this.weekRequests();
+        this.weekCostEstimate = null;
+        this.weekCostEstimateError = requests.length === 0;
+        if (!requests.length) return;
         this.estimatingWeekCost = true;
-        this.weekCostEstimateError = false;
-        forkJoin(this.entries.map(entry => this.recipeService.getRecipeById(entry.recipeId).pipe(
-            map(recipe => ({ recipe, servings: entry.servings }))
-        ))).pipe(
-            switchMap(recipes => this.groceryCostEstimator.estimateRecipes(recipes)),
+        this.priceRequest = this.groceryCostEstimator.estimateRecipes(requests).pipe(
             finalize(() => this.estimatingWeekCost = false)
-        )
-            .subscribe({
-                next: estimate => {
-                    this.weekCostEstimates.set(weekKey, { estimate, error: false });
-                    if (weekKey === this.getWeekKey()) this.weekCostEstimate = estimate;
-                },
-                error: () => {
-                    this.weekCostEstimates.set(weekKey, { estimate: null, error: true });
-                    if (weekKey === this.getWeekKey()) {
-                        this.weekCostEstimate = null;
-                        this.weekCostEstimateError = true;
-                    }
-                }
-            });
+        ).subscribe({
+            next: estimate => {
+                this.weekCostEstimate = estimate;
+                this.weekCostEstimateError = !estimate;
+            },
+            error: () => this.weekCostEstimateError = true
+        });
     }
 
     private getNutritionTotals(entries: FoodPlanEntry[]): FoodPlanNutritionTotals {
@@ -110,7 +129,8 @@ export class FoodPlanComponent implements OnInit, OnDestroy {
                 totals.hasData = true;
             }
 
-            const servings = entry.servings || 1;
+            // The API stores per-serving nutrients, unlike batch ingredient amounts.
+            const servings = servingCount(entry.servings);
             totals.calories += (recipe.calories ?? 0) * servings;
             totals.proteinGrams += (recipe.proteinGrams ?? 0) * servings;
             totals.carbohydrateGrams += (recipe.carbohydrateGrams ?? 0) * servings;
@@ -153,43 +173,18 @@ export class FoodPlanComponent implements OnInit, OnDestroy {
             },
             error: () => {
                 this.saving = false;
-                this.error = 'Could not save this meal plan entry.';
+                this.error = 'reliability.saveFailed';
             }
         });
     }
 
     public addWeekToGroceries(): void {
-        if (this.entries.length === 0 || this.addingWeekToGroceries) return;
-
-        const recipeIds = this.entries.map(entry => entry.recipeId);
-        this.addingWeekToGroceries = true;
-        this.groceryFeedbackMessage = '';
-
-        forkJoin(recipeIds.map(recipeId => this.recipeService.getRecipeById(recipeId)))
-            .pipe(finalize(() => this.addingWeekToGroceries = false))
-            .subscribe({
-                next: recipes => {
-                    recipes.forEach((recipe, index) => {
-                        const entry = this.entries[index];
-                        if (!recipe?.ingredients?.length) return;
-
-                        const servings = entry?.servings || 1;
-                        this.groceryService.addRecipeToList({
-                            ...recipe,
-                            ingredients: recipe.ingredients.map(ingredient => ({
-                                ...ingredient,
-                                amount: ingredient.amount * servings
-                            }))
-                        });
-                    });
-                    this.groceryFeedbackType = 'success';
-                    this.groceryFeedbackMessage = this.translateService.instant('foodPlan.addedWeekToGroceries', { count: recipes.length });
-                },
-                error: () => {
-                    this.groceryFeedbackType = 'danger';
-                    this.groceryFeedbackMessage = this.translateService.instant('foodPlan.addWeekToGroceriesError');
-                }
-            });
+        if (!this.weekReady) return;
+        const requests = this.weekRequests();
+        const saved = this.groceryService.importWeek(this.getWeekKey(), requests);
+        this.groceryFeedbackType = saved ? 'success' : 'danger';
+        this.groceryFeedbackMessage = !saved ? 'foodPlan.addWeekToGroceriesError'
+            : requests.some(item => !recipeYield(item.recipe.portions)) ? 'reliability.weekFallback' : 'reliability.weekAdded';
     }
 
     public get selectedRecipe(): Recipe | undefined {
@@ -211,8 +206,8 @@ export class FoodPlanComponent implements OnInit, OnDestroy {
 
     public removeEntry(entry: FoodPlanEntry): void {
         this.foodPlanService.delete(entry.id, this.userService.getUserId()).subscribe({
-            next: () => this.entries = this.entries.filter(candidate => candidate.id !== entry.id),
-            error: () => this.error = 'Could not remove this meal plan entry.'
+            next: () => this.loadEntries(),
+            error: () => this.error = 'reliability.removeFailed'
         });
     }
 
@@ -250,46 +245,48 @@ export class FoodPlanComponent implements OnInit, OnDestroy {
         return `${entry.id}-${entry.occurrenceDate}`;
     }
 
-    private loadRecipes(): void {
-        this.recipeService.getRecipesPaged({
-            page: 1,
-            pageSize: 500,
-            sortBy: 'title',
-            ascending: true,
-            language: this.getRecipeLanguage()
-        }).subscribe({
-            next: result => {
-                this.recipes = (result?.items ?? []).sort((first, second) => first.title.localeCompare(second.title));
+    public loadRecipes(): void {
+        this.recipesRequest?.unsubscribe();
+        this.loadingRecipes = true;
+        this.recipesFailed = false;
+        this.recipesRequest = this.recipeService.getRecipesWithIngredients(this.getRecipeLanguage()).subscribe({
+            next: recipes => {
+                this.recipes = recipes.slice().sort((a, b) => (a.title ?? '').localeCompare(b.title ?? '', this.languageService.getCurrentLanguage()));
                 this.applyTranslatedRecipesToEntries();
+                this.loadingRecipes = false;
             },
             error: () => {
-                this.recipes = [];
+                this.loadingRecipes = false;
+                this.recipesFailed = true;
             }
         });
     }
 
-    private loadEntries(): void {
-        const cachedCost = this.weekCostEstimates.get(this.getWeekKey());
-        this.weekCostEstimate = cachedCost?.estimate ?? null;
-        this.weekCostEstimateError = cachedCost?.error ?? false;
+    public loadEntries(): void {
+        this.entriesRequest?.unsubscribe();
+        this.priceRequest?.unsubscribe();
+        this.groceryFeedbackMessage = this.error = '';
+        this.planFailed = this.weekCostEstimateError = false;
+        this.weekCostEstimate = null;
+        this.entries = [];
         const userId = this.userService.getUserId();
         if (!userId) {
             this.loading = false;
-            this.error = 'Log in to plan your meals.';
+            this.planFailed = true;
             return;
         }
 
         const end = new Date(this.weekStart);
         end.setDate(end.getDate() + 6);
         this.loading = true;
-        this.foodPlanService.getEntries(userId, this.toDateInputValue(this.weekStart), this.toDateInputValue(end)).subscribe({
+        this.entriesRequest = this.foodPlanService.getEntries(userId, this.toDateInputValue(this.weekStart), this.toDateInputValue(end)).pipe(timeout(20000)).subscribe({
             next: entries => {
                 this.entries = entries;
                 this.applyTranslatedRecipesToEntries();
                 this.loading = false;
             },
             error: () => {
-                this.error = 'Could not load your food plan.';
+                this.planFailed = true;
                 this.loading = false;
             }
         });

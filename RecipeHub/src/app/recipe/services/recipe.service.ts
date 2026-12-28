@@ -5,8 +5,8 @@ import { ConfigService } from '../../shared/utils/config.service';
 
 import { BaseService } from '../../shared/services/base.service';
 
-import { Observable, timer } from 'rxjs';
-import { map, retry } from 'rxjs/operators';
+import { Observable } from 'rxjs';
+import { map, timeout } from 'rxjs/operators';
 import { Recipe } from '../models/recipe.interface';
 import { RecipeCreation } from 'src/app/shared/models/recipe.creation.interface';
 import { Ingredient } from '../models/ingredient.interface';
@@ -40,6 +40,10 @@ export class RecipeService extends BaseService {
         return details;
       }, (error: any) => console.log(error, "fails")
       ));
+  }
+
+  getLegacyCandidates(prefix: string): Observable<{ id: string; titles: string[] }[]> {
+    return this.http.get<{ id: string; titles: string[] }[]>(this.baseUrl + '/recipe/legacy/' + encodeURIComponent(prefix), this.httpOptions);
   }
 
   getRecipeById(id: string): Observable<Recipe> {
@@ -76,10 +80,10 @@ export class RecipeService extends BaseService {
 
   getRecipesWithIngredients(language: string = 'English'): Observable<Recipe[]> {
     return this.http.get<Recipe[]>(this.baseUrl + "/recipe/getallwithingredients?language=" + encodeURIComponent(language), this.httpOptions)
-      .pipe(map(details => {
-        return details;
-      }, (error: any) => console.log(error, "fails")
-      ));
+      .pipe(timeout(20000), map(recipes => {
+        if (!Array.isArray(recipes)) throw new Error('Invalid recipe collection');
+        return recipes.filter(recipe => recipe?.id && recipe.title?.trim());
+      }));
   }
 
   getRecipesPaged(query: RecipePagedQuery): Observable<RecipePagedResult> {
@@ -97,12 +101,7 @@ export class RecipeService extends BaseService {
     if (query.canBeFrozen !== undefined) params.set('canBeFrozen', String(query.canBeFrozen));
 
     return this.http.get<RecipePagedResult>(this.baseUrl + `/recipe/paged?${params.toString()}`, this.httpOptions)
-      .pipe(
-        retry({ count: 4, delay: (_, attempt) => timer(1000 * Math.pow(2, attempt - 1)) }),
-        map(details => {
-          return details;
-        }, (error: any) => console.log(error, "fails")
-        ));
+      .pipe(timeout(20000));
   }
 
   getRecipesByCreator(creator: string): Observable<Recipe[]> {

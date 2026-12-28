@@ -26,7 +26,7 @@ namespace RecipeHub.Api.Services
         Task<List<RecipeResponse>> TranslateSummariesAsync(List<RecipeResponse> recipes, string targetLanguage);
         Task<RecipeResponse> GetStoredTranslationAsync(RecipeResponse recipe, string targetLanguage);
         Task<List<RecipeResponse>> GetStoredTranslationsAsync(List<RecipeResponse> recipes, string targetLanguage);
-        Task<Dictionary<Guid, RecipeResponse>> GetAvailableStoredTranslationsAsync(List<RecipeResponse> recipes, string targetLanguage);
+        Task<Dictionary<Guid, RecipeResponse>> GetAvailableStoredTranslationsAsync(List<RecipeResponse> recipes, string targetLanguage, bool includeFallbacks = false);
         Task<IReadOnlyDictionary<string, string>> CanonicalizeIngredientNamesAsync(IEnumerable<string> names, string sourceLanguage);
         Task<IReadOnlyDictionary<string, string>> TranslateIngredientNamesAsync(IEnumerable<string> names, string targetLanguage, IReadOnlyDictionary<string, string> contexts = null);
         Task<IReadOnlyDictionary<string, string>> GetIngredientTranslationsAsync(string ingredientName);
@@ -282,13 +282,26 @@ namespace RecipeHub.Api.Services
             return recipes.All(r => stored.ContainsKey(r.Id)) ? recipes.Select(r => stored[r.Id]).ToList() : null;
         }
 
-        public async Task<Dictionary<Guid, RecipeResponse>> GetAvailableStoredTranslationsAsync(List<RecipeResponse> recipes, string language)
+        public async Task<Dictionary<Guid, RecipeResponse>> GetAvailableStoredTranslationsAsync(List<RecipeResponse> recipes, string language, bool includeFallbacks = false)
         {
             language = RecipeLanguages.Normalize(language);
             var sources = recipes.Where(r => RecipeLanguages.Normalize(r.Language) != language).ToDictionary(r => r.Id);
             var available = recipes.Where(r => !sources.ContainsKey(r.Id)).ToDictionary(r => r.Id, CloneRecipe);
             var ids = sources.Keys.ToList();
-            var stored = ids.Count == 0 ? new List<RecipeTranslation>() : await _context.RecipeTranslations.AsNoTracking()
+            // Legacy snapshots embed the source photo again. Drop it in the read
+            // projection only, before MySQL sends these large strings to the API.
+            var rows = _context.RecipeTranslations.AsNoTracking();
+            if (_context.Database.IsMySql())
+            {
+                rows = _context.RecipeTranslations.FromSqlRaw("""
+                    SELECT Id, Created, LastUpdated, RecipeId, Language, SourceLastUpdated,
+                        CASE WHEN JSON_VALID(PayloadJson)
+                            THEN JSON_REMOVE(PayloadJson, '$.Image.Url', '$.image.url')
+                            ELSE NULL END AS PayloadJson
+                    FROM RecipeTranslations
+                    """).AsNoTracking();
+            }
+            var stored = ids.Count == 0 ? new List<RecipeTranslation>() : await rows
                 .Where(t => ids.Contains(t.RecipeId) && t.Language == language).ToListAsync();
             foreach (var row in stored)
             {
@@ -298,36 +311,53 @@ namespace RecipeHub.Api.Services
                 {
                     var payload = JsonSerializer.Deserialize<RecipeResponse>(row.PayloadJson ?? "", JsonOptions);
                     if (payload == null || payload.Id != source.Id || payload.Language != language ||
-                        string.IsNullOrWhiteSpace(payload.Title) ||
-                        (!string.IsNullOrWhiteSpace(source.Instructions) && string.IsNullOrWhiteSpace(payload.Instructions)) ||
-                        (source.Ingredients?.Count > 0 && (payload.Ingredients?.Count != source.Ingredients.Count ||
-                            payload.Ingredients.Any(i => i == null)))) continue;
+                        string.IsNullOrWhiteSpace(payload.Title)) continue;
 
                     // Older rows contain entire snapshots, including translated unit tokens and stale metadata.
                     var result = CloneRecipe(source);
                     result.Title = payload.Title;
-                    result.Description = payload.Description ?? source.Description;
-                    result.TranslationPartial = payload.TranslationPartial;
+                    result.Description = string.IsNullOrWhiteSpace(payload.Description) ? source.Description : payload.Description;
+                    result.TranslationPartial = payload.TranslationPartial ||
+                        (!string.IsNullOrWhiteSpace(source.Instructions) && string.IsNullOrWhiteSpace(payload.Instructions));
                     result.Instructions = RecipeText.SafeStoredInstructions(source.Instructions, payload.Instructions, result);
-                    result.Portions = RecipeMeasurements.Equivalent(source.Portions, payload.Portions)
+                    result.Portions = !string.IsNullOrWhiteSpace(payload.Portions) && RecipeMeasurements.Equivalent(source.Portions, payload.Portions)
                         ? payload.Portions ?? source.Portions : source.Portions;
                     result.Language = language;
                     result.TaxonomyLabels = payload.TaxonomyLabels;
                     if (result.Image != null) result.Image.Caption = payload.Image?.Caption ?? result.Image.Caption;
+                    // Older snapshots used unrelated row IDs. Only fall back to order for a complete legacy list.
+                    var positional = payload.Ingredients?.Count == result.Ingredients.Count &&
+                        !result.Ingredients.Any(i => i.RecipeIngredientId.HasValue && payload.Ingredients.Any(t => t?.RecipeIngredientId == i.RecipeIngredientId));
                     for (int i = 0; i < result.Ingredients.Count; i++)
                     {
                         var ingredient = result.Ingredients[i];
-                        var translated = payload.Ingredients[i];
-                        ingredient.DisplayName = translated.DisplayName ?? translated.Name;
-                        ingredient.Description = RecipeMeasurements.SafeNote(ingredient, translated.Description);
-                        ingredient.Group = translated.Group ?? ingredient.Group;
+                        var translated = ingredient.RecipeIngredientId.HasValue
+                            ? payload.Ingredients?.FirstOrDefault(item => item?.RecipeIngredientId == ingredient.RecipeIngredientId)
+                            : null;
+                        if (translated == null && positional)
+                            translated = payload.Ingredients[i];
+                        if (translated == null)
+                        {
+                            result.TranslationPartial = true;
+                            continue;
+                        }
+                        ingredient.DisplayName = string.IsNullOrWhiteSpace(translated.DisplayName) ? translated.Name : translated.DisplayName;
+                        if (!string.IsNullOrWhiteSpace(translated.Description))
+                            ingredient.Description = RecipeMeasurements.SafeNote(ingredient, translated.Description);
+                        if (!string.IsNullOrWhiteSpace(translated.Group)) ingredient.Group = translated.Group;
                     }
                     available[source.Id] = result;
                 }
-                catch (JsonException)
+                catch (Exception ex) when (ex is JsonException or ArgumentException or FormatException or KeyNotFoundException)
                 {
-                    _logger.LogWarning("Invalid saved translation for {RecipeId} in {Language}", source.Id, language);
+                    _logger.LogWarning(ex, "Invalid saved translation for {RecipeId} in {Language}", source.Id, language);
                 }
+            }
+            // Collection reads can localize ingredient labels even without a recipe translation.
+            if (includeFallbacks)
+            {
+                foreach (var source in sources.Values)
+                    if (!available.ContainsKey(source.Id)) available[source.Id] = CloneRecipe(source);
             }
             // A saved recipe snapshot can predate an ingredient correction. Read current names in one batch,
             // also for recipes written in the requested language that have English ingredient keys.
@@ -550,7 +580,7 @@ namespace RecipeHub.Api.Services
             var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             foreach (var item in translations.OrderBy(t => t.Source == "Manual"))
             {
-                if (string.IsNullOrWhiteSpace(item.TranslatedName)) continue;
+                if (string.IsNullOrWhiteSpace(item.IngredientName) || string.IsNullOrWhiteSpace(item.TranslatedName)) continue;
                 var name = item.IngredientName.Trim();
                 var value = item.TranslatedName.Trim();
                 // Repair known bad machine results for display only. Preserve valid synonyms and manual choices.
@@ -820,7 +850,7 @@ namespace RecipeHub.Api.Services
                 Url = recipe.Image.Url,
                 Caption = recipe.Image.Caption
             },
-            Ingredients = (recipe.Ingredients ?? new List<IngredientResponse>()).Select(ingredient => new IngredientResponse
+            Ingredients = (recipe.Ingredients ?? new List<IngredientResponse>()).Where(i => i != null).Select(ingredient => new IngredientResponse
             {
                 Id = ingredient.Id,
                 RecipeIngredientId = ingredient.RecipeIngredientId,

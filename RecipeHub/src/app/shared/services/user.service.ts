@@ -101,7 +101,6 @@ export class UserService extends BaseService {
         localStorage.setItem('email', response.email);
         localStorage.setItem('authToken', response.authToken);
         this._identity.next({ userName: response.userName, email: response.email });
-        console.log(response.authToken);
 
         this._authStatus.next(this.isAuthenticated());
         this._adminStatus.next(this.isAdmin());

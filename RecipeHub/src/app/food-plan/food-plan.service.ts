@@ -1,6 +1,6 @@
 import { HttpClient, HttpHeaders } from '@angular/common/http';
 import { Injectable } from '@angular/core';
-import { Observable } from 'rxjs';
+import { Observable, map } from 'rxjs';
 import { ConfigService } from '../shared/utils/config.service';
 import { FoodPlanEntry, FoodPlanEntryRequest } from './food-plan-entry.interface';
 
@@ -18,7 +18,11 @@ export class FoodPlanService {
     }
 
     getEntries(userId: string, start: string, end: string): Observable<FoodPlanEntry[]> {
-        return this.http.get<FoodPlanEntry[]>(this.baseUrl + `/foodplan?userId=${encodeURIComponent(userId)}&start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`, this.httpOptions);
+        return this.http.get<FoodPlanEntry[]>(this.baseUrl + `/foodplan?userId=${encodeURIComponent(userId)}&start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`, this.httpOptions)
+            .pipe(map(entries => {
+                if (!Array.isArray(entries)) throw new Error('Invalid food plan');
+                return entries;
+            }));
     }
 
     create(entry: FoodPlanEntryRequest): Observable<FoodPlanEntry> {

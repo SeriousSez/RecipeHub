@@ -14,6 +14,8 @@ export class RecipeSelectionModalComponent {
     @Input() recipes: Recipe[] = [];
     @Input() selectedRecipeId = '';
     @Input() loading = false;
+    @Input() failed = false;
+    @Output() retry = new EventEmitter<void>();
 
     @Output() selected = new EventEmitter<Recipe>();
     @Output() closed = new EventEmitter<void>();
@@ -32,7 +34,6 @@ export class RecipeSelectionModalComponent {
     }
 
     public close(): void {
-        if (this.loading) return;
         this.closed.emit();
     }
 
@@ -43,7 +44,7 @@ export class RecipeSelectionModalComponent {
 
     public getRecipeBadges(recipe: Recipe): string[] {
         return [...(recipe.categories ?? []), ...(recipe.tags ?? [])]
-            .map(value => value.trim())
+            .map(value => value?.trim())
             .filter(Boolean)
             .map(value => getTaxonomyValueLabel(value, this.translateService))
             .slice(0, 4);

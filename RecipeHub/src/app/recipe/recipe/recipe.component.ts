@@ -1,10 +1,12 @@
+import { pantryKey } from 'src/app/pantry/pantry.service';
+import { recipeYield, servingScale } from '../../shared/utils/servings';
 import { recipeDate, recipeDuration, recipePortions, recipeUnit } from '../models/recipe-format';
 import { DatePipe } from '@angular/common';
 import { ChangeDetectorRef, Component, OnInit, ViewChild, ViewChildren } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
 import { Router } from '@angular/router';
 import { ImageCroppedEvent, ImageCropperComponent, LoadedImage } from 'ngx-image-cropper';
-import { Observable, of, Subscription } from 'rxjs';
+import { Observable, of, Subscription, switchMap, throwError, timeout } from 'rxjs';
 import { FavoriteRecipe } from 'src/app/shared/models/favorite-recipe.interface';
 import { FavoriteService } from 'src/app/shared/services/favorite.service';
 import { GroceryService } from 'src/app/shared/services/grocery.service';
@@ -39,7 +41,7 @@ export class RecipeComponent implements OnInit {
   imageCropperWidth = 'min(100%, 853px, 93.33vh)';
   @ViewChild('imageCropper') imageCropper?: ImageCropperComponent;
   @ViewChild('ingredientNameSelect') ingredientNameSelect?: TaxonomySelectComponent;
-  private readonly pantryStorageKey = 'recipehub-pantry-ingredients';
+  private get pantryStorageKey() { return pantryKey('ingredients', this.userService.getUserId?.()); }
 
   @ViewChildren("select") select: any;
   @ViewChildren("description") description: any;
@@ -63,6 +65,10 @@ export class RecipeComponent implements OnInit {
   public recipeId: string | null = null;
 
   public recipe: Recipe;
+  public loadFailed = false;
+  public groceryFailed = false;
+  private costRequest?: Subscription;
+  private detailRequest?: Subscription;
   public translationLoading: boolean = false;
   private translationRequest?: Subscription;
   public get locale(): string { return this.translateService.currentLang || this.languageService.getCurrentLanguage(); }
@@ -365,6 +371,8 @@ export class RecipeComponent implements OnInit {
 
   ngOnDestroy() {
     // prevent memory leak when component is destroyed
+    this.detailRequest?.unsubscribe();
+    this.costRequest?.unsubscribe();
     this.subscription?.unsubscribe();
     this.languageSubscription?.unsubscribe();
     this.translationRequest?.unsubscribe();
@@ -509,20 +517,8 @@ export class RecipeComponent implements OnInit {
       return;
     }
 
-    const recipe = this.cloneRecipe(this.canonicalRecipe ?? this.recipe);
-    const portionScale = this.portionScale;
-
-    if (portionScale !== 1) {
-      recipe.ingredients = recipe.ingredients.map(ingredient => ({
-        ...ingredient,
-        amount: Number.isFinite(Number(ingredient.amount))
-          ? Number(ingredient.amount) * portionScale
-          : ingredient.amount
-      }));
-      recipe.portions = String(this.selectedPortions);
-    }
-
-    this.groceryService.toggleRecipeToList(recipe);
+    const recipe = this.canonicalRecipe ?? this.recipe;
+    this.groceryFailed = !this.groceryService.toggleRecipeToList(recipe, this.selectedPortions ?? undefined);
     this.inGroceries = this.groceryService.isInGroceries(recipe);
     this.changeDetectorRef.detectChanges();
   }
@@ -530,44 +526,30 @@ export class RecipeComponent implements OnInit {
 
   // #region setup
   getRecipe() {
-    if (this.recipeId) {
-      this.recipeService.getRecipeById(this.recipeId).subscribe((recipe: Recipe) => {
-        this.setRecipeState(recipe);
+    this.detailRequest?.unsubscribe();
+    this.loadFailed = false;
+    const id = this.recipeId;
+    const request = !id ? this.recipeService.getRecipe(this.title, this.creator)
+      : !/^[a-f0-9]{8}$/i.test(id) ? this.recipeService.getRecipeById(id)
+      : this.recipeService.getLegacyCandidates(id).pipe(switchMap(candidates => {
+          const slug = this.utilityService.toSlug(this.title);
+          const matches = candidates.length === 1 ? candidates : candidates.filter(candidate =>
+            candidate.titles.some(title => (this.utilityService.toSlug(title) || 'recipe') === slug));
+          return matches.length === 1 ? this.recipeService.getRecipeById(matches[0].id)
+            : throwError(() => new Error('Unresolved recipe link'));
+        }));
+    this.detailRequest = request.pipe(timeout(20000)).subscribe({
+      next: recipe => {
+        if (recipe?.id) this.setRecipeState(recipe);
+        else this.loadFailed = true;
       },
-        error => {
-          if (error?.status === 404) {
-            this.recipeService.getRecipes().subscribe((recipes: Recipe[]) => {
-              var matchingRecipe = recipes.find(r => r.id == this.recipeId);
-              if (matchingRecipe == null) return;
-
-              this.title = matchingRecipe.title;
-              this.creator = matchingRecipe.creator;
-
-              this.recipeService.getRecipe(this.title, this.creator).subscribe((recipe: Recipe) => {
-                this.setRecipeState(recipe);
-              },
-                error => {
-                  //this.notificationService.printErrorMessage(error);
-                });
-            },
-              error => {
-                //this.notificationService.printErrorMessage(error);
-              });
-          }
-        });
-
-      return;
-    }
-
-    this.recipeService.getRecipe(this.title, this.creator).subscribe((recipe: Recipe) => {
-      this.setRecipeState(recipe);
-    },
-      error => {
-        //this.notificationService.printErrorMessage(error);
-      });
+      error: () => this.loadFailed = true
+    });
   }
 
   setRecipeState(recipe: Recipe) {
+    this.selectedPortions = null;
+    this.recipeCostEstimate = null;
     this.canonicalRecipe = this.cloneRecipe(recipe);
     this.recipeId = recipe.id;
     this.canEdit = recipe.creator === this.userService.getUserName();
@@ -587,10 +569,10 @@ export class RecipeComponent implements OnInit {
   private applyRecipeDisplay(recipe: Recipe) {
     this.recipe = recipe;
     this.translationLoading = false;
-    this.safeInstructions = this.utilityService.transformToSafeHtml(recipe.instructions);
+    this.safeInstructions = this.utilityService.transformToSafeHtml(recipe.instructions ?? '');
     this.completedIngredients.clear();
-    this.basePortions = this.parseNumericPortions(recipe.portions);
-    this.selectedPortions = this.basePortions;
+    this.basePortions = recipeYield(this.canonicalRecipe?.portions ?? recipe.portions);
+    this.selectedPortions ??= this.basePortions;
     this.title = recipe.title;
     this.creator = recipe.creator;
     this.setCurrentIngredients();
@@ -610,8 +592,9 @@ export class RecipeComponent implements OnInit {
       return;
     }
 
+    this.applyRecipeDisplay(this.cloneRecipe(source));
     this.translationLoading = true;
-    this.translationRequest = this.recipeService.getRecipeTranslation(this.recipeId, language).subscribe({
+    this.translationRequest = this.recipeService.getRecipeTranslation(this.recipeId, language).pipe(timeout(15000)).subscribe({
       next: recipe => {
         this.translationFallbackVisible = !recipe || this.languageService.toRecipeLanguage(recipe.language) !== language;
         this.applyRecipeDisplay(recipe ?? this.cloneRecipe(source));
@@ -794,7 +777,7 @@ export class RecipeComponent implements OnInit {
 
   getRecipeCostPerServing(): number | null {
     if (!this.recipeCostEstimate) return null;
-    return this.recipeCostEstimate.total / (this.parseNumericPortions(this.recipe?.portions) ?? 1);
+    return this.recipeCostEstimate.total / (this.selectedPortions ?? 1);
   }
 
   hasNutrition(): boolean {
@@ -807,7 +790,7 @@ export class RecipeComponent implements OnInit {
 
     this.estimatingNutrition = true;
     this.nutritionEstimateMessageKey = '';
-    this.recipeService.estimateNutrition(this.currentIngredients, this.parseNumericPortions(this.recipe.portions) ?? 1, this.recipe.instructions ?? '')
+    this.recipeService.estimateNutrition(this.currentIngredients, recipeYield(this.recipe.portions) ?? 1, this.recipe.instructions ?? '')
       .pipe(finalize(() => this.estimatingNutrition = false))
       .subscribe({
         next: estimate => this.applyNutritionEstimate(estimate),
@@ -820,10 +803,10 @@ export class RecipeComponent implements OnInit {
 
     this.estimatingRecipeCost = true;
     this.recipeCostEstimateError = false;
-    this.groceryCostEstimator.estimateRecipes([{ recipe: this.recipe }])
+    this.costRequest = this.groceryCostEstimator.estimateRecipes([{ recipe: this.canonicalRecipe ?? this.recipe, servings: this.selectedPortions ?? undefined }])
       .pipe(finalize(() => this.estimatingRecipeCost = false))
       .subscribe({
-        next: estimate => this.recipeCostEstimate = estimate,
+        next: estimate => { this.recipeCostEstimate = estimate; this.recipeCostEstimateError = !estimate; },
         error: () => this.recipeCostEstimateError = true
       });
   }
@@ -913,17 +896,19 @@ export class RecipeComponent implements OnInit {
       return;
     }
 
-    this.selectedPortions = Math.max(1, Math.round((this.selectedPortions + change) * 10) / 10);
+    this.setSelectedPortions(Math.max(1, this.selectedPortions + change));
   }
 
   setSelectedPortions(value: number | string | null): void {
+    this.costRequest?.unsubscribe();
+    this.recipeCostEstimate = null;
     const parsedValue = Number(value);
     if (!Number.isFinite(parsedValue) || parsedValue <= 0) {
       this.selectedPortions = this.basePortions;
       return;
     }
 
-    this.selectedPortions = Math.round(parsedValue * 10) / 10;
+    this.selectedPortions = parsedValue;
   }
 
   getScaledIngredientAmount(amount: number | null | undefined): string {
@@ -943,13 +928,8 @@ export class RecipeComponent implements OnInit {
     }).format(scaledAmount);
   }
 
-  private parseNumericPortions(portions: string | null | undefined): number | null {
-    const parsedValue = Number((portions ?? '').trim().replace(',', '.'));
-    return Number.isFinite(parsedValue) && parsedValue > 0 ? parsedValue : null;
-  }
-
   private get portionScale(): number {
-    return this.basePortions && this.selectedPortions ? this.selectedPortions / this.basePortions : 1;
+    return servingScale(this.canonicalRecipe?.portions ?? this.recipe?.portions, this.selectedPortions ?? undefined);
   }
 
   ingredientNote(ingredient: Ingredient): string {

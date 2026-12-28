@@ -3,7 +3,7 @@ import { Router } from '@angular/router';
 import { IngredientService } from '../recipe/services/ingredient.service';
 import { UserService } from '../shared/services/user.service';
 import { PantryItem } from './pantry-item.interface';
-import { PantryService } from './pantry.service';
+import { PantryService, pantryKey } from './pantry.service';
 import { TranslateService } from '@ngx-translate/core';
 import { Subscription } from 'rxjs';
 import { RecognizedPantryItem } from '../recipe/models/ingredient-photo-recognition.interface';
@@ -24,8 +24,9 @@ interface PendingPantryPhoto {
     standalone: false
 })
 export class PantryComponent implements OnInit, OnDestroy {
-    private readonly pantryNamesStorageKey = 'recipehub-pantry-ingredients';
-    private readonly pantryItemsStorageKey = 'recipehub-pantry-items';
+    private get owner() { return this.isAuthenticated ? this.userService?.getUserId() : undefined; }
+    private get pantryNamesStorageKey() { return pantryKey('ingredients', this.owner); }
+    private get pantryItemsStorageKey() { return pantryKey('items', this.owner); }
     public readonly units = ['Piece', 'Gram', 'Kilogram', 'Milliliter', 'Liter', 'Teaspoon', 'Tablespoon', 'Cup', 'Ounce', 'Pound'];
     public readonly unitGroups: RecipeTaxonomyGroup[] = [
         { id: 'common', labelKey: 'recipe.measurementGroups.common', values: ['Piece', 'Teaspoon', 'Tablespoon', 'Cup'] },
@@ -352,8 +353,11 @@ export class PantryComponent implements OnInit, OnDestroy {
         this.syncing = true;
         this.pantryService?.getItems(userId).subscribe({
             next: items => {
-                if (items.length === 0 && this.pantryItems.length > 0) this.persistItems();
-                else { this.pantryItems = items.map(item => ({ ...item, expirationDate: item.expirationDate?.slice(0, 10) ?? null })); this.sortItems(); this.persistLocalItems(); }
+                if (userId !== this.owner) return;
+                // An empty server pantry is authoritative. Never upload an unowned browser cache.
+                this.pantryItems = items.map(item => ({ ...item, expirationDate: item.expirationDate?.slice(0, 10) ?? null }));
+                this.sortItems();
+                this.persistLocalItems();
                 this.syncing = false;
                 this.translateLocalItems();
             },

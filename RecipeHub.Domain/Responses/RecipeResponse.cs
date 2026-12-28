@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 namespace RecipeHub.Domain.Responses
 {
-    public class RecipeResponse
+    public record RecipeResponse
     {
         public Guid Id { get; set; }
         public string Title { get; set; }

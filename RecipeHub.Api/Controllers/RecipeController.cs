@@ -308,7 +308,7 @@ namespace RecipeHub.Api.Controllers
 
             var cleanedRecipes = await _recipeService.GetAll();
 
-            return new OkObjectResult(cleanedRecipes);
+            return new OkObjectResult(cleanedRecipes.Select(WithImageLink));
         }
 
         [HttpGet("get")]
@@ -335,6 +335,26 @@ namespace RecipeHub.Api.Controllers
 
             _logger.LogTrace("Recipe fetched! Recipe: {@Recipe}", recipe);
             return new OkObjectResult(recipe);
+        }
+
+        // Old links may have been shared in any UI language. Return only the
+        // candidate names so the client can use the original slug algorithm.
+        [HttpGet("legacy/{prefix}")]
+        public async Task<IActionResult> LegacyCandidates(string prefix)
+        {
+            if (prefix.Length != 8 || !prefix.All(Uri.IsHexDigit)) return BadRequest();
+            var candidates = (await GetAllRecipesCachedAsync())
+                .Where(r => r.Id.ToString().StartsWith(prefix, StringComparison.OrdinalIgnoreCase)).ToList();
+            var titles = candidates.ToDictionary(r => r.Id, r => new HashSet<string> { r.Title });
+            if (candidates.Count > 1)
+            {
+                foreach (var language in RecipeLanguages.Supported)
+                {
+                    var stored = await _recipeTranslationService.GetAvailableStoredTranslationsAsync(candidates, language);
+                    foreach (var match in stored.Values) titles[match.Id].Add(match.Title);
+                }
+            }
+            return Ok(titles.Select(t => new { Id = t.Key, Titles = t.Value }));
         }
 
         [HttpGet("getbyid/{id}")]
@@ -411,7 +431,7 @@ namespace RecipeHub.Api.Controllers
                     TriggerBackgroundRefresh(cacheKey, async service => (await service.GetAll(creator)).ToList());
                 }
 
-                return new OkObjectResult(cachedRecipes.Data);
+                return new OkObjectResult(cachedRecipes.Data.Select(WithImageLink));
             }
 
             var recipes = (await _recipeService.GetAll(creator)).ToList();
@@ -427,47 +447,26 @@ namespace RecipeHub.Api.Controllers
             });
 
             _logger.LogTrace("Recipes fetched! Recipes: {@Recipes}", recipes);
-            return new OkObjectResult(recipes);
+            return new OkObjectResult(recipes.Select(WithImageLink));
         }
 
         [HttpGet("getall")]
-        public async Task<IActionResult> GetAll()
+        public async Task<IActionResult> GetAll() => Ok((await GetAllRecipesCachedAsync()).Select(WithImageLink));
+
+        // Cache source DTOs without request-specific hosts or multi-megabyte data URIs.
+        private RecipeResponse WithImageLink(RecipeResponse recipe)
         {
-            var cacheKey = AllRecipesCacheKey();
-            if (_memoryCache.TryGetValue(cacheKey, out RecipeCacheEntry cachedRecipes))
+            if (recipe.Image == null) return recipe;
+            var origin = HttpContext == null ? "" : $"{Request.Scheme}://{Request.Host}{Request.PathBase}";
+            return recipe with
             {
-                if (DateTimeOffset.UtcNow - cachedRecipes.RefreshedAt > RefreshAfter)
+                Image = new ImageResponse
                 {
-                    TriggerBackgroundRefresh(cacheKey, async service => (await service.GetAll()).ToList());
+                    Id = recipe.Image.Id,
+                    Caption = recipe.Image.Caption,
+                    Url = $"{origin}/recipe/image/{recipe.Id}?v={(recipe.LastUpdated ?? recipe.Created).Ticks}"
                 }
-
-                return new OkObjectResult(cachedRecipes.Data);
-            }
-
-            var recipes = (await _recipeService.GetAll()).ToList();
-            if (recipes == null)
-            {
-                _logger.LogError("Failed to fetch recipes!");
-                return new NotFoundObjectResult("Failed to fetch recipes!");
-            }
-
-            _logger.LogInformation("Recipe query returned {RecipeCount} recipes in {EnvironmentName}. Connection target is logged by the startup configuration.", recipes.Count, _hostEnvironment.EnvironmentName);
-
-            var rawRecipeCount = await _context.Recipes.AsNoTracking().CountAsync();
-            var includedRecipeCount = await _context.Recipes
-                .AsNoTracking()
-                .Include(recipe => recipe.Creator)
-                .Include(recipe => recipe.Image)
-                .CountAsync();
-            _logger.LogInformation("Recipe diagnostics: raw table count={RawRecipeCount}; included query count={IncludedRecipeCount}.", rawRecipeCount, includedRecipeCount);
-
-            _memoryCache.Set(cacheKey, new RecipeCacheEntry(recipes, DateTimeOffset.UtcNow), new MemoryCacheEntryOptions
-            {
-                AbsoluteExpirationRelativeToNow = CacheTtl
-            });
-
-            _logger.LogTrace("Recipes fetched! Recipes: {@Recipes}", recipes);
-            return new OkObjectResult(recipes);
+            };
         }
 
         [HttpGet("getallbyingredient")]
@@ -499,8 +498,10 @@ namespace RecipeHub.Api.Controllers
                 });
             }
 
-            var recipes = await LocalizeRecipesAsync(cachedRecipes.Data, RecipeLanguages.Normalize(language));
-            return new OkObjectResult(recipes);
+            // A selector should never queue generation for an entire catalogue.
+            var localized = await _recipeTranslationService.GetAvailableStoredTranslationsAsync(
+                cachedRecipes.Data, RecipeLanguages.Normalize(language), includeFallbacks: true);
+            return Ok(cachedRecipes.Data.Select(recipe => WithImageLink(localized[recipe.Id] with { Portions = recipe.Portions })).ToList());
         }
 
         [HttpGet("paged")]
@@ -524,7 +525,7 @@ namespace RecipeHub.Api.Controllers
                 page = page < 1 ? 1 : page;
                 pageSize = pageSize < 1 ? 9 : pageSize;
 
-                var pagedCacheKey = $"recipes:paged:{GetRecipeCacheVersion()}:{page}:{pageSize}:{search}:{category}:{tag}:{sortBy}:{ascending}:{creator}:{favoriteIds}:{language}:{canBeFrozen}";
+                var pagedCacheKey = $"recipes:paged:{HttpContext?.Request.Host}:{GetRecipeCacheVersion()}:{page}:{pageSize}:{search}:{category}:{tag}:{sortBy}:{ascending}:{creator}:{favoriteIds}:{language}:{canBeFrozen}";
                 if (_memoryCache.TryGetValue(pagedCacheKey, out RecipePagedResponse cachedPage))
                     return Ok(cachedPage);
 
@@ -730,14 +731,10 @@ namespace RecipeHub.Api.Controllers
         [HttpGet("image/{recipeId:guid}")]
         public async Task<IActionResult> GetRecipeImage(Guid recipeId)
         {
-            // A cached page can outlive the full recipe list. Never rebuild (or refresh)
-            // that list for each concurrent image request when the list is cold.
-            var imageUrl = _memoryCache.TryGetValue(AllRecipesCacheKey(), out RecipeCacheEntry cached)
-                ? cached.Data.FirstOrDefault(item => item.Id == recipeId)?.Image?.Url
-                : await _context.Recipes.AsNoTracking()
-                    .Where(recipe => recipe.Id == recipeId)
-                    .Select(recipe => recipe.Image.Url)
-                    .SingleOrDefaultAsync(HttpContext.RequestAborted);
+            var imageUrl = await _context.Recipes.AsNoTracking()
+                .Where(recipe => recipe.Id == recipeId)
+                .Select(recipe => recipe.Image.Url)
+                .SingleOrDefaultAsync(HttpContext.RequestAborted);
 
             IActionResult result;
             if (!string.IsNullOrWhiteSpace(imageUrl) && !IsDataUri(imageUrl))
@@ -792,16 +789,7 @@ namespace RecipeHub.Api.Controllers
 
         private RecipeResponse CreatePagedRecipeResponse(RecipeResponse recipe, RecipeEngagementResponse engagement)
         {
-            var image = recipe.Image == null
-                ? null
-                : new ImageResponse
-                {
-                    Id = recipe.Image.Id,
-                    Caption = recipe.Image.Caption,
-                    Url = IsDataUri(recipe.Image.Url)
-                        ? $"{Request.Scheme}://{Request.Host}{Url.Action(nameof(GetRecipeImage), values: new { recipeId = recipe.Id, v = GetRecipeCacheVersion() })}"
-                        : recipe.Image.Url
-                };
+            var image = WithImageLink(recipe).Image;
 
             return new RecipeResponse
             {
@@ -810,6 +798,7 @@ namespace RecipeHub.Api.Controllers
                 Creator = recipe.Creator,
                 Description = recipe.Description,
                 Language = recipe.Language,
+                Portions = recipe.Portions,
                 TaxonomyLabels = recipe.TaxonomyLabels,
                 PreparationMinutes = recipe.PreparationMinutes,
                 CookingMinutes = recipe.CookingMinutes,
