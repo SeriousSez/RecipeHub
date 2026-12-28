@@ -1,4 +1,4 @@
-@if (profile) {
+@if (website) { <app-site-page [page]="website.document" [view]="website" /> } @else if (profile) {
 <main class="public-profile-page" [class.theme-midnight]="profile.profileTheme === 'Midnight'" [class.theme-citrus]="profile.profileTheme === 'Citrus'">
     <section class="public-profile-hero">
         <p class="public-profile-kicker">{{ 'profile.creator' | translate }}</p>

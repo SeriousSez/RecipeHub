@@ -1,0 +1,112 @@
+<article [attr.data-header]="style.header" [attr.data-width]="style.width" [attr.data-space]="style.space"
+  [attr.data-cards]="style.cards" [attr.data-buttons]="style.buttons" [attr.data-scale]="style.scale"
+  [attr.data-radius]="style.radius" [attr.data-ratio]="style.ratio" [attr.data-face]="style.headingFont"
+  [style.--paper]="style.background" [style.--ink]="style.ink" [style.--accent]="style.accent"
+  [style.--heading]="fonts[style.headingFont]" [style.--body]="fonts[style.bodyFont]">
+  <header>
+    <button class="mast" (click)="go()">{{ page.title }}</button>
+    <nav>
+      <button (click)="go()">{{ 'studio.home' | translate }}</button>
+      @for (key of ['recipes','books','about']; track key) {
+        @if (first($any(key)); as target) { <button (click)="go(target)">{{ 'studio.nav' + key | translate }}</button> }
+      }
+    </nav>
+    @if (!privatePreview) {
+      <button class="sharing" (click)="share()">{{ (copied ? 'books.copied' : 'studio.share') | translate }} ↗</button>
+    } @else { <span class="byline">&#64;{{ owner }}</span> }
+    @if (manual) { <input readonly [value]="manual" (focus)="$any($event.target).select()" /> }
+  </header>
+  @for (b of blocks; track b.id) {
+    @let image = photo(b);
+    @let recipes = view.recipes[b.id] || [];
+    @let books = view.books[b.id] || [];
+    <section [attr.data-block]="b.id" [attr.data-kind]="b.kind" [attr.data-layout]="b.layout" [attr.data-size]="b.size"
+      [class.selectable]="editing" [class.chosen]="editing && b.id === selected"
+      [style.--columns]="b.columns" [style.--position]="b.position" [style.--align]="b.align"
+      [attr.tabindex]="editing ? 0 : null" (click)="click($event,b)"
+      (keydown.enter)="editing && $event.target === $event.currentTarget && selectBlock.emit(b.id)">
+      @switch (b.kind) {
+        @case ('hero') {
+          <div class="opening" [class.illustrated]="!!image">
+            @if (image) { <img class="banner" [src]="image" [alt]="b.alt" /> }
+            <div class="intro">
+              @if (b.subtitle) { <div class="eyebrow" [plain]="b.subtitle" [editable]="editing" (plainChange)="change(b.id,'subtitle',$event)"></div> }
+              <h1 [plain]="b.heading || page.title" [editable]="editing" (plainChange)="change(b.id,'heading',$event)"></h1>
+              @if (b.body) { <p [plain]="b.body" [editable]="editing" (plainChange)="change(b.id,'body',$event)"></p> }
+              @for (link of b.links; track $index) { <a class="action" [attr.href]="editing ? null : link.url" rel="noopener noreferrer">{{ link.label }} →</a> }
+            </div>
+          </div>
+        }
+        @case ('recipes') {
+          @if (b.heading) { <h2 [plain]="b.heading" [editable]="editing" (plainChange)="change(b.id,'heading',$event)"></h2> }
+          @if (b.body) { <p [plain]="b.body" [editable]="editing" (plainChange)="change(b.id,'body',$event)"></p> }
+          <div class="tiles">
+            @for (r of recipes; track r.id) {
+              <a class="tile" [routerLink]="editing ? null : recipe(r)">
+                @if (r.hasPhoto) { <img [src]="api.photo(r.id)" [alt]="r.title" loading="lazy" /> }
+                <div><h3>{{ r.title }}</h3><span class="credit">&#64;{{ r.creator }}</span></div>
+              </a>
+            } @empty { @if (editing) { <p>{{ 'studio.pick' | translate }}</p> } }
+          </div>
+        }
+        @case ('books') {
+          <div class="shelf">
+            @if (b.heading) { <h2 [plain]="b.heading" [editable]="editing" (plainChange)="change(b.id,'heading',$event)"></h2> }
+            <a [routerLink]="editing ? null : [anchor, 'collections']">{{ 'books.allBooks' | translate }} →</a>
+          </div>
+          @if (b.body) { <p [plain]="b.body" [editable]="editing" (plainChange)="change(b.id,'body',$event)"></p> }
+          <div class="tiles">
+            @for (book of books; track book.id) {
+              <a class="tile" [routerLink]="editing ? null : [anchor,'collections',book.slug]">
+                @if (cover(book); as url) { <div class="bound"><img [src]="url" [alt]="book.title" loading="lazy" /></div> }
+                <div><span class="credit">{{ book.recipeCount }} {{ (book.recipeCount === 1 ? 'books.one' : 'books.many') | translate }}</span>
+                  <h3>{{ book.title }}</h3><p>{{ book.description }}</p></div>
+              </a>
+            } @empty { @if (editing) { <p>{{ 'studio.pickBook' | translate }}</p> } }
+          </div>
+        }
+        @case ('featured') {
+          @if (recipes[0]; as r) {
+            <div class="spot">
+              @if (r.hasPhoto) { <img [src]="api.photo(r.id)" [alt]="r.title" loading="lazy" /> }
+              <div><span class="eyebrow">{{ 'studio.featured' | translate }} · &#64;{{ r.creator }}</span>
+                <h2>{{ r.title }}</h2>
+                @if (b.body) { <p [plain]="b.body" [editable]="editing" (plainChange)="change(b.id,'body',$event)"></p> }
+                <a class="action" [routerLink]="editing ? null : recipe(r)">{{ 'studio.read' | translate }} →</a></div>
+            </div>
+          } @else if (editing) { <p>{{ 'studio.pick' | translate }}</p> }
+        }
+        @case ('text') {
+          <div class="prose" [style.background-color]="b.background || null">
+            @if (b.heading) { <h2 [plain]="b.heading" [editable]="editing" (plainChange)="change(b.id,'heading',$event)"></h2> }
+            @if (editing && selected === b.id) {
+              <p [plain]="b.body" [editable]="true" (plainChange)="change(b.id,'body',$event)"></p>
+            } @else {
+              <p>@for (part of formatted(b.body); track $index) {
+                @switch (part.type) { @case ('bold') { <strong>{{part.text}}</strong> } @case ('italic') { <em>{{part.text}}</em> } @default { {{part.text}} } }
+              }</p>
+            }
+          </div>
+        }
+        @case ('about') {
+          <div class="about">
+            @if (image) { <img [src]="image" [alt]="b.alt || b.heading" loading="lazy" /> }
+            <div><span class="eyebrow">&#64;{{ owner }}</span>
+              <h2 [plain]="b.heading" [editable]="editing" (plainChange)="change(b.id,'heading',$event)"></h2>
+              <p [plain]="b.body" [editable]="editing" (plainChange)="change(b.id,'body',$event)"></p>
+              @if (b.interests) { <p><em>{{ b.interests }}</em></p> }
+              @for (link of b.links; track $index) { <a class="social" [attr.href]="editing ? null : link.url" rel="noopener noreferrer">{{link.label}} ↗</a> }
+            </div>
+          </div>
+        }
+        @case ('image') {
+          @if (image) { <figure><img [src]="image" [alt]="b.alt" loading="lazy" />
+            <figcaption [plain]="b.body" [editable]="editing" (plainChange)="change(b.id,'body',$event)"></figcaption>
+          </figure> } @else if (editing) { <p>{{ 'studio.upload' | translate }}</p> }
+        }
+        @case ('divider') { <div class="gap"></div> }
+      }
+    </section>
+  }
+  <footer><span>{{page.title}} &nbsp; · &nbsp; &#64;{{owner}}</span><a routerLink="/">RecipeHub ↗</a></footer>
+</article>

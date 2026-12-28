@@ -1360,6 +1360,34 @@ namespace RecipeHub.Infrastructure.Migrations
                         .HasForeignKey("RecipeHub.Domain.Entities.PrivateRecipe", "RecipeId")
                         .OnDelete(DeleteBehavior.Cascade).IsRequired();
                 });
+            modelBuilder.Entity("RecipeHub.Domain.Entities.ProfileSite", b =>
+                {
+                    b.Property<string>("OwnerId").HasColumnType("varchar(255)");
+                    b.Property<Guid>("Version").IsConcurrencyToken().HasColumnType("char(36)");
+                    b.Property<Guid?>("PublishedVersion").HasColumnType("char(36)");
+                    b.Property<Guid?>("PreviousVersion").HasColumnType("char(36)");
+                    b.Property<string>("Draft").IsRequired().HasColumnType("mediumtext");
+                    b.Property<string>("Published").HasColumnType("mediumtext");
+                    b.Property<string>("Previous").HasColumnType("mediumtext");
+                    b.HasKey("OwnerId");
+                    b.ToTable("ProfileSites");
+                    b.HasOne("RecipeHub.Domain.Entities.User", null).WithOne()
+                        .HasForeignKey("RecipeHub.Domain.Entities.ProfileSite", "OwnerId")
+                        .OnDelete(DeleteBehavior.Cascade).IsRequired();
+                });
+
+            modelBuilder.Entity("RecipeHub.Domain.Entities.ProfilePhoto", b =>
+                {
+                    b.Property<Guid>("Id").ValueGeneratedOnAdd().HasColumnType("char(36)");
+                    b.Property<string>("OwnerId").IsRequired().HasColumnType("varchar(255)");
+                    b.Property<DateTime>("CreatedUtc").HasColumnType("datetime(6)");
+                    b.Property<byte[]>("Jpeg").IsRequired().HasColumnType("mediumblob");
+                    b.HasKey("Id");
+                    b.HasIndex("OwnerId");
+                    b.ToTable("ProfilePhotos");
+                    b.HasOne("RecipeHub.Domain.Entities.User", null).WithMany()
+                        .HasForeignKey("OwnerId").OnDelete(DeleteBehavior.Cascade).IsRequired();
+                });
 #pragma warning restore 612, 618
         }
     }

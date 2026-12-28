@@ -34,6 +34,8 @@ namespace RecipeHub.Infrastructure
 
         public DbSet<UserSeeker> UserSeekers { get; set; }
         public DbSet<UserSettings> UserSettings { get; set; }
+        public DbSet<ProfileSite> ProfileSites { get; set; }
+        public DbSet<ProfilePhoto> ProfilePhotos { get; set; }
         public DbSet<PublicProfile> PublicProfiles { get; set; }
         public DbSet<RecipeTranslation> RecipeTranslations { get; set; }
 
@@ -77,6 +79,21 @@ namespace RecipeHub.Infrastructure
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
             base.OnModelCreating(modelBuilder);
+
+            modelBuilder.Entity<ProfileSite>(b =>
+            {
+                b.HasKey(x => x.OwnerId);
+                b.HasOne<User>().WithOne().HasForeignKey<ProfileSite>(x => x.OwnerId).IsRequired();
+                b.Property(x => x.Version).IsConcurrencyToken();
+                b.Property(x => x.Draft).IsRequired().HasColumnType("mediumtext");
+                b.Property(x => x.Published).HasColumnType("mediumtext");
+                b.Property(x => x.Previous).HasColumnType("mediumtext");
+            });
+            modelBuilder.Entity<ProfilePhoto>(b =>
+            {
+                b.HasOne<User>().WithMany().HasForeignKey(x => x.OwnerId).IsRequired();
+                b.Property(x => x.Jpeg).IsRequired().HasColumnType("mediumblob");
+            });
 
             modelBuilder.Entity<RecipeCollection>(b =>
             {

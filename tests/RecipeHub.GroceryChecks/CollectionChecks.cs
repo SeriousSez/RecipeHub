@@ -9,7 +9,7 @@ using System.Text.Json;
 
 internal static class CollectionChecks
 {
-    internal static async Task Run(WebApplication app, RecipeHubContext db, UserManager<User> users, bool serve)
+    internal static async Task Run(WebApplication app, RecipeHubContext db, UserManager<User> users, bool serve, bool studio)
     {
         // This runs only after the parent fixture verifies an empty loopback MySQL database.
         await db.Database.MigrateAsync();
@@ -198,12 +198,32 @@ internal static class CollectionChecks
         Check(planned.GetProperty("servings").GetInt32() == 3 && planned.GetProperty("recipeId").GetGuid() == soup.Id &&
             await db.Recipes.AnyAsync(r => r.Id == soup.Id && r.Creator.Id == kai.Id && r.Calories == 350 && r.Portions == "4"),
             "planner retains creator, original yield, nutrition and requested servings");
+        if (studio)
+        {
+            await ProfileChecks.Run(db, a, b, guest, Photo("1490645935967"), id, soup.Id, Profile, Update);
+            await a.PutAsJsonAsync(api + "/featured", new[] { id, secondId });
+            foreach (var (handle, given, last) in new[] { ("liva", "Liva", "Dahl"), ("theo", "Theo", "North"), ("ines", "Inés", "Vidal") })
+            {
+                var (_, client) = await Cook(handle, given, last);
+                await Json(await client.PostAsJsonAsync(api, edit with { Title = "Sunday supper", Cover = Photo("1513104890138") }));
+                await Json(await client.PostAsJsonAsync(api, edit with { Title = "Market days", Slug = "market-days", Cover = Photo("1540189549336") }));
+            }
+        }
         if (serve)
         {
             Console.WriteLine("READY for collection browser checks");
             var stop = Path.Combine(AppContext.BaseDirectory, "stop.fixture");
             while (!File.Exists(stop) && !app.Lifetime.ApplicationStopping.IsCancellationRequested)
+            {
+                var withdraw = Path.Combine(AppContext.BaseDirectory, "withdraw.fixture");
+                if (studio && File.Exists(withdraw) && !await db.PrivateRecipes.AnyAsync())
+                {
+                    db.PrivateRecipes.Add(new PrivateRecipe { RecipeId = soup.Id });
+                    await db.SaveChangesAsync();
+                    File.Delete(withdraw);
+                }
                 await Task.Delay(500);
+            }
         }
         await app.StopAsync();
     }

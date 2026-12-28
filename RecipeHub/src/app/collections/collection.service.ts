@@ -69,8 +69,9 @@ export class CollectionService {
   read(owner: string, slug: string) {
     return this.http.get<CollectionPage>(this.publicUrl(owner, slug), { params: this.params });
   }
+  bookPhoto(owner:string, slug:string) { return this.publicUrl(owner,slug) + '/cover'; }
   cover(book: CollectionSummary) {
-    return book.hasCover ? this.publicUrl(book.owner, book.slug) + '/cover?v=' + book.version : this.photo(book.firstPhoto);
+    return book.hasCover ? this.bookPhoto(book.owner, book.slug) + '?v=' + book.version : this.photo(book.firstPhoto);
   }
   photo(id?: string) { return id ? this.base + '/recipe/image/' + id : ''; }
   search(search: string, scope: string, offset: number) {

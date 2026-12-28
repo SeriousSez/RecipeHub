@@ -9,6 +9,10 @@
 
             @if (publicProfile) {
             <form class="account-form" (ngSubmit)="savePublicProfile()">
+                <div class="studio-link">
+                    <a class="btn btn-primary" routerLink="/studio">{{ 'studio.open' | translate }} →</a>
+                    <p>{{ 'studio.legacy' | translate }}</p>
+                </div>
                 <div class="public-profile-preview-link">
                     <a class="auth-link" [routerLink]="['/profile', username]">{{ 'profile.viewPublic' | translate }}</a>
                 </div>

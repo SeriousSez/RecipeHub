@@ -91,7 +91,7 @@ Check(Convert.ToInt32(await cmd.ExecuteScalarAsync()) == 0 && cmd.Connection.Ser
 
 if (args.Contains("--collections"))
 {
-    await CollectionChecks.Run(app, db, scope.ServiceProvider.GetRequiredService<UserManager<User>>(), args.Contains("--serve"));
+    await CollectionChecks.Run(app, db, scope.ServiceProvider.GetRequiredService<UserManager<User>>(), args.Contains("--serve"), args.Contains("--studio"));
     return;
 }
 
@@ -108,7 +108,7 @@ try {
     RecipeHub.Program.CheckDatabase(app);
     throw new Exception("Production accepted pending migrations");
 } catch (InvalidOperationException failure) when (failure.Message.StartsWith("Pending migrations")) {
-    Check((await db.Database.GetPendingMigrationsAsync()).Count() == 5, "Production refuses pending releases and leaves history untouched");
+    Check((await db.Database.GetPendingMigrationsAsync()).Count() == 6, "Production refuses pending releases and leaves history untouched");
 }
 var manager = scope.ServiceProvider.GetRequiredService<UserManager<User>>();
 foreach (var name in new[] { "local", "second", "legacy", "tests", "other", "week", "variety", "expired" }) {
@@ -151,7 +151,7 @@ try {
     await db.Database.MigrateAsync();
     throw new Exception("collision was silently accepted");
 } catch (MySqlException e) when (e.Number == 1050) {
-    Check((await db.Database.GetPendingMigrationsAsync()).Count() == 5 &&
+    Check((await db.Database.GetPendingMigrationsAsync()).Count() == 6 &&
         await Scalar("SELECT COUNT(*) FROM ShoppingLists") == 0 &&
         await Scalar("SELECT COUNT(*) FROM PlannedRecipes") == 14, "partial DDL not stamped, existing plan intact");
     await db.Database.ExecuteSqlRawAsync("DROP TABLE ShoppingContributions, ShoppingLists");
@@ -183,7 +183,8 @@ Check((await db.Database.GetPendingMigrationsAsync()).SequenceEqual(new[] {
     RecipeHub.Infrastructure.Migrations.AddShoppingPreferences.MigrationId,
     RecipeHub.Infrastructure.Migrations.AddWeeklyMealsAndProviderUsage.MigrationId,
     RecipeHub.Infrastructure.Migrations.AddAssistant.MigrationId,
-    RecipeHub.Infrastructure.Migrations.AddRecipeCollections.MigrationId }), "empty sync downgrade");
+    RecipeHub.Infrastructure.Migrations.AddRecipeCollections.MigrationId,
+    RecipeHub.Infrastructure.Migrations.AddProfileStudio.MigrationId }), "empty sync downgrade");
 // EF's normal migration runner sends each raw SQL operation separately. Run the
 // exact exported batch too, so missing statement delimiters cannot pass unnoticed.
 await using (var scriptConnection = new MySqlConnection(new MySqlConnectionStringBuilder(cs.ConnectionString) {
@@ -193,9 +194,9 @@ await using (var scriptConnection = new MySqlConnection(new MySqlConnectionStrin
     await using var batch = new MySqlCommand(upgrade, scriptConnection);
     await batch.ExecuteNonQueryAsync();
 }
-Check(await Scalar("SELECT COUNT(*) FROM __EFMigrationsHistory") == 41 &&
-    await Scalar("SELECT COUNT(*) FROM information_schema.tables WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME IN ('ShoppingLists','ShoppingContributions','ShoppingOperations','ShoppingPreferences','WeeklyMeals','ProviderUsage','AssistantAccounts','AssistantDrafts','RecipeCollections','CollectionRecipes','PrivateRecipes') AND ENGINE='InnoDB'") == 11,
-    "full exported SQL batch creates eleven InnoDB tables and exactly five history entries");
+Check(await Scalar("SELECT COUNT(*) FROM __EFMigrationsHistory") == 42 &&
+    await Scalar("SELECT COUNT(*) FROM information_schema.tables WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME IN ('ShoppingLists','ShoppingContributions','ShoppingOperations','ShoppingPreferences','WeeklyMeals','ProviderUsage','AssistantAccounts','AssistantDrafts','ProfileSites','ProfilePhotos','RecipeCollections','CollectionRecipes','PrivateRecipes') AND ENGINE='InnoDB'") == 13,
+    "full exported SQL batch creates thirteen InnoDB tables and exactly six history entries");
 Check(!(await db.Database.GetPendingMigrationsAsync()).Any() && await db.PlannedRecipes.CountAsync() == 14 &&
     await db.UserSettings.CountAsync() == 8 && await db.RecipeIngredients.CountAsync() == 12, "upgrade, rollback, re-upgrade preserve existing data");
 

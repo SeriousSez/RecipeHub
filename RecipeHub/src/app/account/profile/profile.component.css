@@ -289,3 +289,4 @@ input:disabled {
         min-width: 0;
     }
 }
+.studio-link p { font-size:.9rem; margin:.6rem 0 0; color:var(--recipehub-muted); }

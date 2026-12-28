@@ -1,4 +1,4 @@
-param([switch]$Serve, [switch]$Collections, [switch]$Automation, [switch]$Net10)
+param([switch]$Serve, [switch]$Collections, [switch]$Studio, [switch]$Automation, [switch]$Net10)
 $ErrorActionPreference = 'Stop'
 $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
 if ($Automation) {
@@ -26,7 +26,8 @@ try {
     if ($LASTEXITCODE) { throw 'The disposable MySQL instance did not become ready' }
     $options = @()
     if ($Serve) { $options += '--serve' }
-    if ($Collections) { $options += '--collections' }
+    if ($Collections -or $Studio) { $options += '--collections' }
+    if ($Studio) { $options += '--studio' }
     $stop = Join-Path $PSScriptRoot "bin/Release/$target/stop.fixture"
     if (Test-Path -LiteralPath $stop) { Remove-Item -LiteralPath $stop }
     if ($Automation) { $options = @('--automation') + @($options | Where-Object { $_ }) }

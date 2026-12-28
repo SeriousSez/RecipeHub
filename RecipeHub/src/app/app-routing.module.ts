@@ -24,6 +24,7 @@ export const handleMatcher: UrlMatcher = segments => {
 
 const cookbook = () => import('./collections/cookbook.component').then(m => m.CookbookComponent);
 const routes: Routes = [
+  { path: 'studio', canActivate: [AuthGuard], canDeactivate: [ (editor: import('./studio/studio.component').StudioComponent) => editor.leave() ], loadComponent: () => import('./studio/studio.component').then(m => m.StudioComponent) },
   { path: 'collections', canActivate: [AuthGuard], loadComponent: () => import('./collections/workspace.component').then(m => m.WorkspaceComponent) },
   { matcher: handleMatcher, children: [
     { path: '', pathMatch: 'full', component: PublicProfileComponent },

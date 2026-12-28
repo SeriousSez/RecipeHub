@@ -946,3 +946,7 @@ hr {
         padding-right: 1rem;
     }
 }
+// Published sites and the editing canvas have their own navigation.
+.app-shell:has(app-public-profile app-site-page, app-studio) {
+  > app-header, > app-footer, > app-guide { display: none; }
+}

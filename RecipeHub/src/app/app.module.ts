@@ -1,3 +1,4 @@
+import { SitePageComponent } from './studio/site-page.component';
 import { DatePipe } from '@angular/common';
 import { RecipeComponent } from './recipe/recipe/recipe.component';
 import { RecipeGeneratePreviewComponent } from './recipe/generate-preview/recipe-generate-preview.component';
@@ -63,7 +64,7 @@ import { GuideComponent } from './guide/guide.component';
     FoodPlanComponent,
     GuideComponent
   ],
-  bootstrap: [AppComponent], imports: [BrowserModule,
+  bootstrap: [AppComponent], imports: [BrowserModule, SitePageComponent,
     FormsModule,
     ReactiveFormsModule,
     AppRoutingModule,

@@ -128,6 +128,8 @@ public class SecurityTests : IAsyncLifetime
     {
         var allowed = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
+            "GET sites/public/{username}", "GET sites/public/{username}/photos/{id:guid}",
+            "GET sites/public/{username}/books/{id:guid}",
             "GET collections/public/{username}", "GET collections/public/{username}/{slug}",
             "GET collections/public/{username}/{slug}/cover",
             "GET api/health/ping", "POST account/create", "GET account/public/{username}",

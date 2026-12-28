@@ -6,11 +6,11 @@ const fs = require('node:fs');
 const dist = path.resolve('RecipeHub/dist/RecipeHub/browser');
 const site = 'http://localhost:4200';
 const api = 'http://127.0.0.1:55893';
-const out = 'review/collections/';
+const out = process.env.COLLECTION_SHOTS || 'review/collections/';
 const errors = [];
 fs.mkdirSync(out, { recursive: true });
 
-async function browserPage(browser, mobile = false, auth = false) {
+async function browserPage(browser, mobile = false, auth = false, user = 'anna') {
   const page = await browser.newPage({ viewport: mobile ? { width:390, height:844 } : { width:1440, height:960 },
     isMobile: mobile, hasTouch: mobile, locale: mobile ? 'da-DK' : 'en-US', serviceWorkers:'block' });
   page.setDefaultTimeout(9000);
@@ -26,7 +26,7 @@ async function browserPage(browser, mobile = false, auth = false) {
     return route.abort();
   });
   const session = auth ? await (await page.request.post(api + '/auth/login',
-    { data: { identity:'anna@example.invalid', password:'Testpass1' } })).json() : null;
+    { data: { identity:user+'@example.invalid', password:'Testpass1' } })).json() : null;
   await page.addInitScript(({ session, mobile }) => {
     localStorage.setItem('recipehub-guide-hint-dismissed','true');
     localStorage.setItem('recipehub-ui-language',mobile ? 'da' : 'en');
@@ -205,7 +205,7 @@ async function workspace(browser) {
   console.log('PASS owner CRUD, drag, keyboard, copy, save, profile editor and planner');
 }
 
-(async () => {
+async function run(walkthrough) {
   const server = require('node:http').createServer((req,res) => {
     const url = new URL(req.url, site);
     let file = path.resolve(dist, '.' + url.pathname);
@@ -223,9 +223,7 @@ async function workspace(browser) {
   server.unref();
   const browser = await chromium.launch({channel:'chrome'});
   try {
-    await publicViews(browser,false);
-    await publicViews(browser,true);
-    await workspace(browser);
+    await walkthrough(browser);
     assert.deepEqual(errors,[]);
   } catch (e) {
     for (const c of browser.contexts()) for (const p of c.pages()) {
@@ -235,4 +233,11 @@ async function workspace(browser) {
     console.log(errors);
     throw e;
   } finally { await browser.close(); server.close(); }
-})().catch(err => { console.error(err); process.exitCode = 1; });
+}
+
+module.exports = {run, browserPage, site, api};
+if (require.main === module) run(async browser => {
+  await publicViews(browser,false);
+  await publicViews(browser,true);
+  await workspace(browser);
+}).catch(err => { console.error(err); process.exitCode = 1; });
