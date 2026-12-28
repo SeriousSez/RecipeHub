@@ -1,6 +1,6 @@
 import { SiteService } from '../studio/site.service';
 import { Rendered } from '../studio/site';
-import { Title, Meta } from '@angular/platform-browser';
+import { clearPublicHead, setPublicHead } from '../studio/metadata';
 import { TranslateService } from '@ngx-translate/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { catchError, combineLatest, forkJoin, of, startWith, switchMap, map } from 'rxjs';
@@ -21,12 +21,8 @@ import { Recipe } from '../recipe/models/recipe.interface';
 export class PublicProfileComponent implements OnInit {
     private api = inject(CollectionService);
     private destroyRef = inject(DestroyRef);
-    private canonical?:HTMLLinkElement;
     private router=inject(Router);
     private sites = inject(SiteService);
-    private title = inject(Title);
-    private meta = inject(Meta);
-    private originalTitle = this.title.getTitle();
     private language = inject(TranslateService);
     website?: Rendered;
     profile?: PublicProfile;
@@ -62,41 +58,27 @@ export class PublicProfileComponent implements OnInit {
                     const description=metadata?.description.slice(0,300)||title;
                     const slug=metadata?.slug||'';
                     const path='@'+encodeURIComponent(owner)+(slug?'/'+slug:'');
-                    const url=new URL(path,document.baseURI).href;
                     const requested=this.route.snapshot.paramMap.get('slug');
                     if(requested && requested!==slug){
                         this.router.navigateByUrl('/'+path+location.hash,{replaceUrl:true});
                         return;
                     }
-                    this.title.setTitle(title+' · @'+owner);
-                    this.canonical=document.createElement('link');
-                    this.canonical.rel='canonical';
-                    this.canonical.href=url;
-                    document.head.appendChild(this.canonical);
-                    this.meta.addTag({name:'description', content:description});
-                    this.meta.addTag({name:'robots',content:metadata?.noIndex?'noindex,nofollow':'index,follow'});
-                    this.meta.addTag({property:'og:title', content:title});
-                    this.meta.addTag({property:'og:description', content:description});
-                    if (metadata?.shareId) this.meta.addTag({property:'og:image', content:this.sites.url(owner) + '/photos/' + metadata.shareId});
-                    this.meta.addTag({property:'og:url', content:url});
+                    setPublicHead(path,title,description,metadata?.noIndex,metadata?.shareId ?
+                        this.sites.url(owner) + '/photos/' + metadata.shareId : undefined);
+                    document.title=title+' · @'+owner;
                     const fragment=this.route.snapshot.fragment;
                     if(fragment?.startsWith('section-')) setTimeout(()=>document.getElementById(fragment)?.scrollIntoView());
                     return;
                 }
                 this.profile = result.legacy.profile;
+                const name=this.route.snapshot.paramMap.get('username') || '';
+                setPublicHead('@'+encodeURIComponent(name),'@'+name,'RecipeHub');
                 this.hasBooks = !!result.legacy.books.length;
                 this.featured = result.legacy.books.filter(book => book.featuredPosition != null);
             });
     }
 
-    private resetMetadata() {
-        if (!this.website) return;
-        this.canonical?.remove();
-        this.meta.removeTag('name="robots"');
-        this.title.setTitle(this.originalTitle);
-        this.meta.removeTag('name="description"');
-        for (const key of ['title','description','image','url']) this.meta.removeTag('property="og:' + key + '"');
-    }
+    private resetMetadata() { clearPublicHead(); }
 
     recipeUrl(recipe: Recipe): string {
         return `/recipe/${this.utilityService.toRecipeKey(recipe.id, recipe.title)}`;

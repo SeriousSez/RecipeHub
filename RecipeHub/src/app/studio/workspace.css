@@ -33,3 +33,13 @@ details[open] summary {margin-bottom:10px}
  .rail>.name {display:inline-flex}
  .rail p {margin-block:5px}
 }
+
+
+select:not([multiple]) {
+  appearance:none; padding-right:32px; text-overflow:ellipsis;
+  background-image:linear-gradient(45deg,transparent 50%,#346451 50%),linear-gradient(135deg,#346451 50%,transparent 50%);
+  background-position:calc(100% - 17px) 51%,calc(100% - 12px) 51%;
+  background-size:5px 5px; background-repeat:no-repeat;
+}
+:focus-visible,.upload:focus-within {outline:3px solid #19755b;outline-offset:2px;box-shadow:0 0 0 2px white}
+@media(forced-colors:active){select:not([multiple]){appearance:auto}}

@@ -1,5 +1,4 @@
 import { Component, ElementRef, OnInit, Renderer2, ViewChild } from '@angular/core';
-import { v4 as uuidv4 } from 'uuid';
 import { ClipboardService } from 'ngx-clipboard';
 import { User } from 'src/app/account/models/user.interface';
 import { UserRegistration } from 'src/app/shared/models/user.registration.interface';
@@ -93,10 +92,10 @@ export class OverviewComponent implements OnInit {
 
     this.creatingTestUser = true;
     var model: UserRegistration = {
-      username: uuidv4().toString(),
-      email: uuidv4().toString() + "@test.com",
+      username: crypto.randomUUID(),
+      email: crypto.randomUUID() + "@test.com",
       password: 'Test1!',
-      firstName: uuidv4().toString(),
+      firstName: crypto.randomUUID(),
       lastName: '',
       role: 'Test'
     };

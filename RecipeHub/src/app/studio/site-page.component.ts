@@ -49,7 +49,15 @@ export class SitePageComponent {
   videos:Record<string,SafeResourceUrl>={};
 
   get canonical(){return '@'+encodeURIComponent(this.owner)+(this.view.page?.slug?'/'+this.view.page.slug:'');}
+  leaveHeader(event:FocusEvent){
+    const header=event.currentTarget as HTMLElement;
+    if(event.relatedTarget && !header.contains(event.relatedTarget as Node)){
+      this.expanded=undefined;
+      this.menuOpen=false;
+    }
+  }
   home(){
+    this.menuOpen=false;
     if(this.privatePreview){
       this.navigate.emit({pageId:this.page.homeId,label:'',url:''});
     } else if(this.view.page?.slug) window.location.assign(this.anchor);
@@ -106,6 +114,7 @@ export class SitePageComponent {
     return this.blocks.find(b => b.kind === kind || (kind === 'recipes' && b.kind === 'featured'))?.id;
   }
   go(id?: string) {
+    if(this.menuOpen)this.escape();
     this.element.querySelector(id ? '[data-block="' + id + '"]' : 'header')?.scrollIntoView({ block:'start' });
   }
   click(event: MouseEvent, block: Block) {

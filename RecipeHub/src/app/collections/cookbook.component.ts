@@ -1,4 +1,5 @@
-import { Component, inject } from '@angular/core';
+import { clearPublicHead, setPublicHead } from '../studio/metadata';
+import { Component, DestroyRef, inject } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { TranslateService } from '@ngx-translate/core';
@@ -25,8 +26,10 @@ export class CookbookComponent {
   manual = '';
 
   constructor() {
+    inject(DestroyRef).onDestroy(clearPublicHead);
     combineLatest([inject(ActivatedRoute).paramMap, inject(TranslateService).onLangChange.pipe(startWith(null))])
       .pipe(switchMap(([params]) => {
+        clearPublicHead();
         this.owner = params.get('username')!;
         this.failed = this.copied = false;
         this.manual = '';
@@ -45,6 +48,13 @@ export class CookbookComponent {
         }
         this.page = result.page;
         this.books = result.books;
+        const book=this.page?.collection;
+        const name=book?.owner||this.owner;
+        const path='@'+encodeURIComponent(name)+'/collections';
+        if(!book) setPublicHead(path,'Collections · @'+name,'RecipeHub');
+        else if(book.visibility==='public') setPublicHead(path+'/'+book.slug,book.title,book.description?.slice(0,300)||'',
+          false,book.hasCover?this.api.bookPhoto(name,book.slug):undefined);
+        else setPublicHead(path+'/'+book.slug,'RecipeHub','',true);
       });
   }
 

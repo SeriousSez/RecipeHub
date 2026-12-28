@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using RecipeHub.Api.Security;
 using RecipeHub.Api.Services;
@@ -26,7 +27,7 @@ public sealed partial class SitesController(RecipeHubContext db, SiteReader read
     private IQueryable<ProfilePhoto> Photos => db.ProfilePhotos.Where(p => p.OwnerId == Owner);
     private IQueryable<ProfileSite> Mine => db.ProfileSites.Where(s => s.OwnerId == Owner);
 
-    [HttpGet("draft")]
+    [HttpGet("draft"), EnableRateLimiting("WebsiteHistory")]
     public async Task<IActionResult> Draft(string language = "English")
     {
         var user = await db.Users.AsNoTracking().SingleAsync(u => u.Id == Owner);
@@ -47,7 +48,7 @@ public sealed partial class SitesController(RecipeHubContext db, SiteReader read
         return Ok(await reader.Resolve(Owner, name, document, language, pageId, true));
     }
 
-    [HttpGet("history/{id:guid}")]
+    [HttpGet("history/{id:guid}"), EnableRateLimiting("WebsiteHistory")]
     public async Task<IActionResult> Revision(Guid id)
     {
         var site = await Mine.AsNoTracking().SingleOrDefaultAsync();
@@ -55,13 +56,13 @@ public sealed partial class SitesController(RecipeHubContext db, SiteReader read
         return json == null ? NotFound() : Ok(SiteDocument.Read(json));
     }
 
-    [HttpPut("draft")]
+    [HttpPut("draft"), EnableRateLimiting("WebsiteHistory")]
     public Task<IActionResult> Save(StudioEdit input) => Store(input, false);
 
-    [HttpPost("publish")]
+    [HttpPost("publish"), EnableRateLimiting("WebsiteHistory")]
     public Task<IActionResult> Publish(StudioEdit input) => Store(input, true);
 
-    [HttpPost("restore/{revision}")]
+    [HttpPost("restore/{revision}"), EnableRateLimiting("WebsiteHistory")]
     public Task<IActionResult> Restore(string revision, [FromQuery] Guid version) =>
         Store(new StudioEdit(version, null), false, revision);
 
@@ -95,7 +96,7 @@ public sealed partial class SitesController(RecipeHubContext db, SiteReader read
         return Ok(new { history = site.History(), site.Version, site.PublishedVersion, site.PreviousVersion, document, published = site.Published != null, previous = site.Previous != null });
     });
 
-    [HttpPost("photos"), RequestSizeLimit(4_300_000)]
+    [HttpPost("photos"), RequestSizeLimit(4_300_000), EnableRateLimiting("WebsiteImage")]
     public Task<IActionResult> Upload(StudioImage input)
     {
         if (input.Photo == null || !CollectionCover.TryNormalize(input.Photo, out var jpeg))

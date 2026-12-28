@@ -26,7 +26,7 @@
             ],
             "tsConfig": "tsconfig.app.json",
             "styles": [
-              "src/styles.css"
+              "src/styles.css", "node_modules/@animxyz/core/dist/animxyz.min.css"
             ],
             "scripts": [],
             "browser": "src/main.ts"
@@ -36,7 +36,8 @@
               "assets": [
                 "src/favicon.ico",
                 "src/assets",
-                "src/web.config"
+                "src/web.config",
+                "src/public.ashx"
               ],
               "budgets": [
                 {

@@ -8,7 +8,6 @@ import { OverviewComponent } from './overview/overview.component';
 import { CreateComponent } from './create/create.component';
 import { ImageCropperComponent } from 'ngx-image-cropper';
 import { AngularEditorModule } from '@kolkov/angular-editor';
-import { CKEditorModule } from 'ckeditor4-angular';
 import { PrettyComponent } from './overview/pretty/pretty.component';
 @NgModule({
   imports: [
@@ -19,7 +18,6 @@ import { PrettyComponent } from './overview/pretty/pretty.component';
     SharedModule,
     ImageCropperComponent,
     AngularEditorModule,
-    CKEditorModule
   ],
   declarations: [
     OverviewComponent,
@@ -29,4 +27,4 @@ import { PrettyComponent } from './overview/pretty/pretty.component';
   exports: [],
 })
 
-export class RecipeModule { } 
+export class RecipeModule { }

@@ -310,6 +310,7 @@
             <h4>{{ 'recipe.editRecipeAria' | translate }}</h4>
         </header>
         <article class="recipe-edit-form">
+            <app-visibility *ngIf="canEdit" class="inEditor" [recipeId]="recipe.id" />
             <div class="accordion recipe-editor-accordion recipe-edit-primary-sections" id="editPrimaryAccordion">
                 <div class="accordion-item">
                     <h2 class="accordion-header" id="headingEditHead">

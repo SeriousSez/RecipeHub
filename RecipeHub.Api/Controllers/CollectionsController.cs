@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using RecipeHub.Api.Security;
@@ -87,10 +88,10 @@ public sealed class CollectionsController(RecipeHubContext db, CollectionReader 
         return image == null ? NotFound() : File(image, "image/jpeg");
     }
 
-    [HttpPost]
+    [HttpPost, EnableRateLimiting("WebsiteImage")]
     public Task<IActionResult> Create(CollectionEdit edit) => Save(null, edit);
 
-    [HttpPut("{id:guid}")]
+    [HttpPut("{id:guid}"), EnableRateLimiting("WebsiteImage")]
     public Task<IActionResult> Update(Guid id, CollectionEdit edit) => Save(id, edit);
 
     private Task<IActionResult> Save(Guid? id, CollectionEdit edit) => Write(async () =>

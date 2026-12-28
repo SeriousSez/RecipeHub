@@ -1,4 +1,3 @@
-using AutoMapper;
 using RecipeHub.ApplicationService.Interfaces;
 using RecipeHub.Domain.Entities;
 using RecipeHub.Domain.Entities.Fridge;
@@ -13,13 +12,11 @@ namespace RecipeHub.ApplicationService.Services
 {
     public class FridgeService : IFridgeService
     {
-        private readonly IMapper _mapper;
         private readonly IFridgeRepository _fridgeRepository;
         private readonly IFridgeGroceryRepository _fridgeIngredientRepository;
 
-        public FridgeService(IMapper mapper, IFridgeRepository fridgeRepository, IFridgeGroceryRepository fridgeIngredientRepository)
+        public FridgeService(IFridgeRepository fridgeRepository, IFridgeGroceryRepository fridgeIngredientRepository)
         {
-            _mapper = mapper;
             _fridgeRepository = fridgeRepository;
             _fridgeIngredientRepository = fridgeIngredientRepository;
         }
@@ -28,12 +25,12 @@ namespace RecipeHub.ApplicationService.Services
         {
             var fridges = await _fridgeRepository.GetAllByUserId(userId);
 
-            return _mapper.Map<ICollection<FridgeResponse>>(fridges);
+            return DtoMapping.Response(fridges);
         }
 
         public async Task Add(FridgeModel model, User owner)
         {
-            var entity = _mapper.Map<Domain.Entities.Fridge.Fridge>(model);
+            var entity = DtoMapping.Entity(model);
             entity.User = owner;
 
             await _fridgeRepository.Create(entity);
@@ -73,12 +70,12 @@ namespace RecipeHub.ApplicationService.Services
         {
             var fridges = await _fridgeIngredientRepository.GetByFridgeId(fridgeId);
 
-            return _mapper.Map<ICollection<FridgeGroceryResponse>>(fridges);
+            return DtoMapping.Response(fridges);
         }
 
         public async Task AddGrocery(FridgeGroceryModel model)
         {
-            var entity = _mapper.Map<Domain.Entities.Fridge.FridgeGrocery>(model);
+            var entity = DtoMapping.Entity(model);
             entity.FridgeId = model.FridgeId;
 
             await _fridgeIngredientRepository.Create(entity);

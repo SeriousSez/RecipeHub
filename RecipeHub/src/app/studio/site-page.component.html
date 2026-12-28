@@ -3,15 +3,15 @@
   [attr.data-radius]="style.radius" [attr.data-ratio]="style.ratio" [attr.data-face]="style.headingFont"
   [style.--paper]="style.background" [style.--ink]="style.ink" [style.--accent]="style.accent"
   [style.--heading]="fonts[style.headingFont]" [style.--body]="fonts[style.bodyFont]">
-  <header [class.sticky]="page.settings?.sticky" (keydown.escape)="escape()">
+  <header (focusout)="leaveHeader($event)" [class.sticky]="page.settings?.sticky" (keydown.escape)="escape()">
     <button class="mast" (click)="home()">
       @if (page.settings?.logoId;as logo) {<img class="logo" [src]="source(logo)" alt="">}
       {{ page.title }}
     </button>
-    @if (view.menu?.length) {
+    @if (!view.menu || view.menu.length) {
       <button class="toggle" [attr.aria-expanded]="menuOpen" (click)="menuOpen=!menuOpen;expanded=undefined">{{'studio.menu'|translate}} {{menuOpen?'−':'＋'}}</button>
     }
-    <nav [class.custom]="!!view.menu" [class.show]="menuOpen" [attr.data-align]="page.settings?.align">
+    <nav class="custom" [class.show]="menuOpen" [attr.data-align]="page.settings?.align">
       @if (view.menu) {
         @for(item of view.menu;track $index){
           @if(item.children){

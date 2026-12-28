@@ -1,4 +1,3 @@
-using AutoMapper;
 using Microsoft.Extensions.Logging;
 using RecipeHub.Domain.Entities.Recipe;
 using RecipeHub.Domain.Models;
@@ -13,18 +12,16 @@ namespace RecipeHub.ApplicationService.Services
     {
         private readonly ILogger<ImageService> _logger;
         private readonly IImageRepository _imageRepository;
-        private readonly IMapper _mapper;
 
-        public ImageService(ILogger<ImageService> logger, IImageRepository imageRepository, IMapper mapper)
+        public ImageService(ILogger<ImageService> logger, IImageRepository imageRepository)
         {
             _logger = logger;
             _imageRepository = imageRepository;
-            _mapper = mapper;
         }
 
         public async Task<Image> Create(ImageViewModel model)
         {
-            var ingredient = _mapper.Map<Image>(model);
+            var ingredient = DtoMapping.Entity(model);
             await _imageRepository.Create(ingredient);
 
             _logger.LogTrace("Ingredient created! Ingredient: {@Ingredient}", ingredient);
@@ -49,7 +46,7 @@ namespace RecipeHub.ApplicationService.Services
             var imageList = new List<ImageResponse>();
             foreach (var image in images)
             {
-                var imageResponse = _mapper.Map<ImageResponse>(image);
+                var imageResponse = DtoMapping.Response(image);
                 imageList.Add(imageResponse);
             }
 

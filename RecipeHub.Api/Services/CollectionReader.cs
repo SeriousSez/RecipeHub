@@ -33,6 +33,7 @@ public sealed class CollectionReader(RecipeHubContext db, IRecipeTranslationServ
 
     public IQueryable<RecipeCollection> Link(string username, string slug) =>
         db.RecipeCollections.AsNoTracking().Where(c => c.Owner.UserName == username && c.Slug == slug &&
+            !db.PublicProfiles.Any(p => p.UserId == c.OwnerId && !p.IsPublic) &&
             (c.Visibility == "public" || c.Visibility == "unlisted"));
 
     public IQueryable<CollectionSummary> Summaries(IQueryable<RecipeCollection> source)

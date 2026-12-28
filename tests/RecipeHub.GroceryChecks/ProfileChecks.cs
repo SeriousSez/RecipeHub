@@ -153,7 +153,8 @@ internal static class ProfileChecks
             "unsafe navigation, recursive dropdown and spoofed video provider refused even in hidden content");
         await Write(multi,false);
         const string sub = page + "?slug=recipes", sitemap = "/sites/sitemap.xml", share = "/sites/share/anna?slug=recipes";
-        Check(await Is(guest.GetAsync(sub),404) && await Is(guest.GetAsync(share),404) &&
+        const string head = "/sites/head?username=anna&slug=recipes";
+        Check(await Is(guest.GetAsync(head),404) && await Is(guest.GetAsync(sub),404) && await Is(guest.GetAsync(share),404) &&
             !(await guest.GetStringAsync(page)).Contains("All seasons"), "atomic multi-page draft, sharing and navigation isolation");
         var first = await Write(multi);
         var revision = first.GetProperty("publishedVersion").GetGuid();
@@ -164,13 +165,19 @@ internal static class ProfileChecks
             resolved.GetProperty("document").GetProperty("settings").GetProperty("sticky").GetBoolean() &&
             !resolved.ToString().Contains("Notebook") && !resolved.ToString().Contains("Hidden link") &&
             await Is(guest.GetAsync(page+"?slug=notes"),404), "ordered dropdown, page sections, shared settings, draft and hidden item removal");
+        var headResponse = await guest.GetAsync(head);
+        Check(headResponse.Headers.CacheControl?.NoStore == true &&
+            headResponse.Content.Headers.ContentLocation?.AbsoluteUri == "https://recipes.sezginsahin.dk/@anna/recipes" &&
+            (await headResponse.Content.ReadAsStringAsync()).Contains("New &amp; simple") &&
+            await Is(guest.GetAsync("/sites/head?username=anna&slug=notes"),404),
+            "IIS metadata is anonymous, encoded, canonical and non-cacheable");
         Check((await guest.GetStringAsync(share)).Contains("New &amp; simple") &&
             (await guest.GetStringAsync(sitemap)).Contains("/@anna/recipes") &&
             !(await guest.GetStringAsync(sitemap)).Contains("notes") && await Is(guest.GetAsync("/sites/share/anna?slug=notes"),404),
             "encoded server metadata and visible sitemap entries only");
         await profile(false);
         Check(await Is(guest.GetAsync(sub),404) && await Is(guest.GetAsync(share),404) &&
-            !(await guest.GetStringAsync(sitemap)).Contains("anna"), "profile revokes subpages, shares and sitemap");
+            await Is(guest.GetAsync(head),404) && !(await guest.GetStringAsync(sitemap)).Contains("anna"), "profile revokes subpages, shares and sitemap");
         await profile(true);
         await update("unlisted");
         Check(!(await guest.GetStringAsync(sub)).Contains("My book"), "navigation rechecks collection visibility");
@@ -202,7 +209,7 @@ internal static class ProfileChecks
             "homepage reassignment");
         var slim = multi with { Settings = new(), Pages = new[]{home with { Blocks = new[] { block }}}, Navigation = Array.Empty<MenuItem>() };
         var result = await Write(slim);
-        Check(await Is(guest.GetAsync(sub),404) && await Is(guest.GetAsync(publicPhoto),404), "deletion revokes aliases and public media");
+        Check(await Is(guest.GetAsync(head),404) && await Is(guest.GetAsync(sub),404) && await Is(guest.GetAsync(publicPhoto),404), "deletion revokes aliases and public media");
         var asset = photos+"/"+photoId;
         Check(await Is(a.DeleteAsync(asset),409) && await Is(b.DeleteAsync(asset),404) &&
             await Is(b.PutAsJsonAsync(asset,new PhotoDetails("x","y")),404) &&

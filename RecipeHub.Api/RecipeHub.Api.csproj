@@ -10,15 +10,12 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="AutoMapper.Extensions.Microsoft.DependencyInjection" Version="12.0.1" />
+    <RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="7" />
     <PackageReference Include="FluentValidation.AspNetCore" Version="10.4.0" />
     <PackageReference Include="Jint" Version="4.19.0" />
-    <PackageReference Include="Microsoft.AspNetCore.Authentication.Core" Version="2.3.10" Condition="'$(PilotNet10)' != 'true'" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="6.0.36" />
-    <PackageReference Include="Microsoft.AspNetCore.Authentication.OAuth" Version="2.3.10" Condition="'$(PilotNet10)' != 'true'" />
     <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="6.0.36" />
     <PackageReference Include="Microsoft.AspNetCore.Mvc.NewtonsoftJson" Version="6.0.36" />
-    <PackageReference Include="Microsoft.AspNetCore.SignalR.Core" Version="1.2.10" Condition="'$(PilotNet10)' != 'true'" />
     <PackageReference Include="Microsoft.EntityFrameworkCore" Version="6.0.36" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="6.0.36">
       <PrivateAssets>all</PrivateAssets>
@@ -30,11 +27,10 @@
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
     <PackageReference Include="Microsoft.IdentityModel.Tokens" Version="8.18.0" />
-    <!-- Pomelo uses MySqlConnector. Omit the unused second driver on the deployment target. -->
-    <PackageReference Include="MySql.Data" Version="8.4.0" Condition="'$(PilotNet10)' != 'true'" />
-    <PackageReference Include="MySqlConnector" Version="2.6.1" Condition="'$(PilotNet10)' == 'true'" />
     <PackageReference Include="Pomelo.EntityFrameworkCore.MySql" Version="6.0.3" />
-    <PackageReference Include="SixLabors.ImageSharp" Version="3.1.12" />
+    <PackageReference Include="PhotoSauce.MagicScaler" Version="0.15.0" GeneratePathProperty="true" />
+    <Content Include="$(PkgPhotoSauce_MagicScaler)/license;$(PkgPhotoSauce_MagicScaler)/third-party-notices"
+             Link="ThirdParty/PhotoSauce/%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
     <PackageReference Include="Swashbuckle.AspNetCore" Version="6.9.0" />
     <PackageReference Include="System.IdentityModel.Tokens.Jwt" Version="8.18.0" />
   </ItemGroup>

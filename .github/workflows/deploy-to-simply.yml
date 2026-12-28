@@ -160,6 +160,12 @@ jobs:
               (Get-FileHash "$env:PUBLISH_PATH/planner.js").Hash -ne (Get-FileHash .build/assistant/planner.js).Hash) {
             throw 'Expected a self-contained .NET 10 x86 API with the embedded planner.'
           }
+          foreach ($file in 'PhotoSauce.MagicScaler.dll','ThirdParty/PhotoSauce/license','ThirdParty/PhotoSauce/third-party-notices') {
+            if (!(Test-Path (Join-Path $env:PUBLISH_PATH $file))) { throw "Missing decoder or notice $file" }
+          }
+          if (Get-ChildItem $env:PUBLISH_PATH -Recurse -File -Include 'SixLabors.ImageSharp.dll','AutoMapper*.dll') {
+            throw 'Unexpected superseded dependency in release package.'
+          }
           echo "publish_path=${{ env.PUBLISH_PATH }}" >> $env:GITHUB_OUTPUT
 
       - name: Reject private runtime files before archiving the API
@@ -218,6 +224,12 @@ jobs:
           $dist = Join-Path "dist/RecipeHub/browser" "web.config"
           if (-not (Test-Path $dist)) {
             Copy-Item "src/web.config" $dist -Force
+          }
+
+          if (!(Test-Path 'dist/RecipeHub/browser/public.ashx') -or
+              !(Select-String -Quiet -SimpleMatch '<title>Recipe Hub</title>' 'dist/RecipeHub/browser/index.html') -or
+              !(Select-String -Quiet -SimpleMatch 'public.ashx' $dist)) {
+            throw 'Incomplete IIS public website package.'
           }
 
       - name: Upload Web artifact

@@ -1,4 +1,3 @@
-using AutoMapper;
 using Microsoft.Extensions.Logging;
 using RecipeHub.Domain.Entities.Recipe;
 using RecipeHub.Domain.Models;
@@ -19,7 +18,6 @@ namespace RecipeHub.ApplicationService.Services
         private readonly IRecipeIngredientRepository _recipeIngredientRepository;
         private readonly IImageRepository _imageRepository;
         private readonly IUserRepository _userRepository;
-        private readonly IMapper _mapper;
 
         public RecipeService(
             ILogger<RecipeService> logger,
@@ -27,8 +25,7 @@ namespace RecipeHub.ApplicationService.Services
             IIngredientRepository ingredientRepository,
             IRecipeIngredientRepository recipeIngredientRepository,
             IImageRepository imageRepository,
-            IUserRepository userRepository,
-            IMapper mapper)
+            IUserRepository userRepository)
         {
             _logger = logger;
             _recipeRepository = recipeRepository;
@@ -36,7 +33,6 @@ namespace RecipeHub.ApplicationService.Services
             _recipeIngredientRepository = recipeIngredientRepository;
             _imageRepository = imageRepository;
             _userRepository = userRepository;
-            _mapper = mapper;
         }
 
         public async Task<RecipeResponse> Create(RecipeViewModel model, Guid ownerId)
@@ -44,7 +40,7 @@ namespace RecipeHub.ApplicationService.Services
             var user = await _userRepository.GetByUserId(ownerId);
             if (user == null) return null;
 
-            var recipe = _mapper.Map<Recipe>(model);
+            var recipe = DtoMapping.Entity(model);
             recipe.Creator = user;
             recipe.Categories = model.Categories ?? new List<string>();
             recipe.Tags = model.Tags ?? new List<string>();
@@ -57,7 +53,7 @@ namespace RecipeHub.ApplicationService.Services
             foreach (var ingredient in model.Ingredients)
             {
                 var groupKey = ingredient.Group?.Trim() ?? string.Empty;
-                var ingredientEntity = _mapper.Map<Ingredient>(ingredient);
+                var ingredientEntity = DtoMapping.Entity(ingredient);
 
                 var exists = await _ingredientRepository.Exists(ingredient.Name);
                 if (exists == false)
@@ -75,7 +71,7 @@ namespace RecipeHub.ApplicationService.Services
 
             _logger.LogTrace("Recipe created! Recipe: {@Recipe}", recipe);
 
-            var recipeResponse = _mapper.Map<RecipeResponse>(recipe);
+            var recipeResponse = DtoMapping.Response(recipe);
             return recipeResponse;
         }
 
@@ -108,7 +104,7 @@ namespace RecipeHub.ApplicationService.Services
 
             _logger.LogTrace("Recipe created! Recipe: {@Recipe}", recipe);
 
-            var recipeResponse = _mapper.Map<RecipeResponse>(recipe);
+            var recipeResponse = DtoMapping.Response(recipe);
             return recipeResponse;
         }
 
@@ -175,7 +171,7 @@ namespace RecipeHub.ApplicationService.Services
             if (recipe == null)
                 return null;
 
-            var recipeResponse = _mapper.Map<RecipeResponse>(recipe);
+            var recipeResponse = DtoMapping.Response(recipe);
 
             recipeResponse.Ingredients = new List<IngredientResponse>();
             foreach (var recipeIngredient in OrderedRecipeIngredients(recipe))
@@ -193,7 +189,7 @@ namespace RecipeHub.ApplicationService.Services
             var recipe = await _recipeRepository.GetFullByShortId(shortId);
             if (recipe == null) return null;
 
-            var recipeResponse = _mapper.Map<RecipeResponse>(recipe);
+            var recipeResponse = DtoMapping.Response(recipe);
             recipeResponse.Ingredients = OrderedRecipeIngredients(recipe)
                 .Select(CreateIngredientResponeModel)
                 .Where(ingredient => ingredient != null)
@@ -207,7 +203,7 @@ namespace RecipeHub.ApplicationService.Services
             if (recipe == null)
                 return null;
 
-            var recipeResponse = _mapper.Map<RecipeResponse>(recipe);
+            var recipeResponse = DtoMapping.Response(recipe);
 
             recipeResponse.Ingredients = new List<IngredientResponse>();
             foreach (var recipeIngredient in OrderedRecipeIngredients(recipe))
@@ -243,7 +239,7 @@ namespace RecipeHub.ApplicationService.Services
 
         private RecipeResponse CatalogueRecipe(Recipe recipe)
         {
-            var response = _mapper.Map<RecipeResponse>(recipe);
+            var response = DtoMapping.Response(recipe);
             response.Image = recipe.ImageId.HasValue ? new ImageResponse { Id = recipe.ImageId.Value } : null;
             response.Ingredients = OrderedRecipeIngredients(recipe).Select(CreateIngredientResponeModel)
                 .Where(ingredient => ingredient != null).ToList();
@@ -261,7 +257,7 @@ namespace RecipeHub.ApplicationService.Services
 
             foreach (var recipe in recipes)
             {
-                var recipeResponse = _mapper.Map<RecipeResponse>(recipe);
+                var recipeResponse = DtoMapping.Response(recipe);
                 recipeList.Add(recipeResponse);
             }
 
@@ -289,7 +285,7 @@ namespace RecipeHub.ApplicationService.Services
                         var entity = await _ingredientRepository.GetByName(ingredient.Name);
                         if (entity == null)
                         {
-                            entity = _mapper.Map<Ingredient>(ingredient);
+                            entity = DtoMapping.Entity(ingredient);
                             entity.Language = string.IsNullOrWhiteSpace(ingredient.Language) ? model.Language : ingredient.Language;
                             entity = await _ingredientRepository.Create(entity);
                         }
@@ -301,7 +297,7 @@ namespace RecipeHub.ApplicationService.Services
                     var selectedIngredient = await _ingredientRepository.GetByName(ingredient.Name);
                     if (selectedIngredient == null)
                     {
-                        selectedIngredient = _mapper.Map<Ingredient>(ingredient);
+                        selectedIngredient = DtoMapping.Entity(ingredient);
                         selectedIngredient.Language = string.IsNullOrWhiteSpace(ingredient.Language) ? model.Language : ingredient.Language;
                         selectedIngredient = await _ingredientRepository.Create(selectedIngredient);
                     }
@@ -325,7 +321,7 @@ namespace RecipeHub.ApplicationService.Services
             }
             else if (recipe.Image == null)
             {
-                recipe.Image = _mapper.Map<Image>(model.Image);
+                recipe.Image = DtoMapping.Entity(model.Image);
             }
             else
             {
@@ -357,7 +353,7 @@ namespace RecipeHub.ApplicationService.Services
 
             _logger.LogTrace("Recipe updated! Recipe: {@Recipe}", recipe);
 
-            var response = _mapper.Map<RecipeResponse>(recipe);
+            var response = DtoMapping.Response(recipe);
             response.Ingredients = new List<IngredientResponse>();
             foreach (var recipeIngredient in OrderedRecipeIngredients(recipe))
             {

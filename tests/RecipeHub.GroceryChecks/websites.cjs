@@ -2,7 +2,7 @@
 const {run,browserPage,site,api} = require('./collections.cjs');
 const assert = require('node:assert/strict');
 const fs=require('node:fs');
-const out='review/profile2/';
+const out=process.env.WEBSITE_SHOTS || 'review/profile-release1/';
 fs.mkdirSync(out,{recursive:true});
 const uuid=()=>crypto.randomUUID();
 const log=name=>console.log('PASS',name);
@@ -286,6 +286,42 @@ async function aliases(browser){
     log('old slug redirects to the current canonical route and cross-page section link resolves');
   } finally {await req('POST','/sites/publish',{version:renamed.version,document:snapshot.document});}
 }
+async function refinements(browser){
+  const editor=await browserPage(browser,false,true);
+  await editor.goto(site+'/studio');
+  await editor.locator('.canvas h1').first().waitFor();
+  await editor.locator('.left .switches button').last().click();
+  await editor.locator('.template').first().focus();
+  await editor.keyboard.press('Tab');
+  assert(await editor.locator('.template').nth(1).evaluate(e=>e===document.activeElement && getComputedStyle(e).outlineStyle!=='none'));
+  for(const sample of await editor.locator('.siteSample').all()){
+    const rect=await sample.boundingBox();
+    assert(rect.width>130 && rect.height>100);
+  }
+  await shot(editor,'template-previews');
+  await editor.locator('.template').last().scrollIntoViewIfNeeded();
+  await shot(editor,'template-previews-lower');
+  await editor.close();
+  const req=await request(browser,'kai');
+  const recipe=(await req('GET','/recipe/visibility')).find(r=>r.title.includes('Soft eggs'));
+  for(const mobile of [false,true]){
+    const p=await browserPage(browser,mobile,true,'kai');
+    p.on('dialog',d=>d.accept());
+    await p.goto(site+'/recipe/soft-eggs-on-rye--'+recipe.id+'?edit=true');
+    const control=p.locator('.inEditor .change');
+    await control.waitFor();
+    await control.scrollIntoViewIfNeeded();
+    await control.focus();
+    await p.keyboard.press('Enter');
+    await p.locator('.inEditor [role=status]').filter({hasText:/Private|Privat/i}).waitFor();
+    await shot(p,'recipe-edit-'+(mobile?'mobile-da':'desktop-en'));
+    assert(!(await (await p.request.get(api+'/recipe/getall')).text()).includes('Soft eggs'));
+    await control.click();
+    await p.locator('.inEditor [role=status]').filter({hasText:/Public|Offentlig/i}).waitFor();
+    await p.close();
+  }
+  log('template preview dimensions, keyboard focus, recipe editing visibility and withdrawal');
+}
 async function visibility(browser){
   const p=await browserPage(browser,false,true,'kai');
   p.on('dialog',d=>d.accept());
@@ -311,4 +347,5 @@ run(async browser=>{
   if(selected('advanced'))await advanced(browser);
   if(selected('aliases'))await aliases(browser);
   if(selected('visibility'))await visibility(browser);
+  if(selected('refinements'))await refinements(browser);
 }).catch(error=>{console.error(error);process.exitCode=1;});

@@ -1,3 +1,4 @@
+import { VisibilityComponent } from '../../studio/visibility.component';
 // include directives/components commonly used in features modules in this shared modules
 // and import me into the feature module
 // importing them individually results in: Type xxx is part of the declarations of 2 modules: ... Please consider moving to a higher module...
@@ -16,7 +17,6 @@ import { AlertComponent } from '../alert/alert.component';
 import { RegistrationModal } from '../modals/registration/registration.modal';
 import { ingredientModal } from '../modals/ingredient/ingredient.modal';
 import { ImageCropperComponent } from 'ngx-image-cropper';
-import { CKEditorModule } from 'ckeditor4-angular';
 import { ListOverlay } from '../overlays/list-overlay/list.overlay';
 import { TranslateModule } from '@ngx-translate/core';
 import { ConfirmationComponent } from '../confirmation/confirmation.component';
@@ -49,16 +49,17 @@ import { BasketComponent } from '../deals/basket.component';
     RecipeImageComponent
   ],
   imports: [
+    VisibilityComponent,
     RouterModule,
     CommonModule,
     FormsModule,
     ReactiveFormsModule,
     ImageCropperComponent,
-    CKEditorModule,
     TranslateModule
   ],
   exports: [
     SaveCollectionComponent,
+    VisibilityComponent,
     CollectionShelfComponent,
     LocationComponent,
     BasketComponent,

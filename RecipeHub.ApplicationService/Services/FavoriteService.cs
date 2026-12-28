@@ -1,5 +1,4 @@
 using System;
-using AutoMapper;
 using Microsoft.Extensions.Logging;
 using RecipeHub.Domain.Entities;
 using RecipeHub.Domain.Entities.Recipe;
@@ -18,22 +17,19 @@ namespace RecipeHub.ApplicationService.Services
         private readonly IUserRepository _userRepository;
         private readonly IIngredientRepository _ingredientRepository;
         private readonly IRecipeRepository _recipeRepository;
-        private readonly IMapper _mapper;
 
         public FavoriteService(
             ILogger<FavoriteService> logger,
             IFavoriteRepository favoriteRepository,
             IUserRepository userRepository,
             IIngredientRepository ingredientRepository,
-            IRecipeRepository recipeRepository,
-            IMapper mapper)
+            IRecipeRepository recipeRepository)
         {
             _logger = logger;
             _favoriteRepository = favoriteRepository;
             _userRepository = userRepository;
             _ingredientRepository = ingredientRepository;
             _recipeRepository = recipeRepository;
-            _mapper = mapper;
         }
 
         public async Task<FavoritesResponse> Get(Guid accountId)
@@ -44,7 +40,7 @@ namespace RecipeHub.ApplicationService.Services
             if (favorites != null)
                 favorites.User = user;
 
-            return _mapper.Map<FavoritesResponse>(favorites);
+            return DtoMapping.Response(favorites);
         }
 
         public async Task<bool> IsFavored(Guid accountId, string title, string creator)
@@ -87,7 +83,7 @@ namespace RecipeHub.ApplicationService.Services
             {
                 favorites = await Create(user, recipe: recipe);
                 _logger.LogTrace("Added Recipe to Favorites on create! Favorites: {@Favorites}", favorites);
-                return _mapper.Map<FavoritesResponse>(favorites);
+                return DtoMapping.Response(favorites);
             }
 
             var exists = await _favoriteRepository.RecipeFavoriteExists(user, recipe);
@@ -107,7 +103,7 @@ namespace RecipeHub.ApplicationService.Services
 
             await _favoriteRepository.Update(favorites);
 
-            return _mapper.Map<FavoritesResponse>(favorites);
+            return DtoMapping.Response(favorites);
         }
 
         public async Task<FavoritesResponse> Ingredient(Guid accountId, FavoriteIngredientViewModel model)
@@ -125,7 +121,7 @@ namespace RecipeHub.ApplicationService.Services
             {
                 favorites = await Create(user, ingredient: ingredient);
                 _logger.LogTrace("Added Ingredient to Favorites on create! Favorites: {@Favorites}", favorites);
-                return _mapper.Map<FavoritesResponse>(favorites);
+                return DtoMapping.Response(favorites);
             }
 
             var exists = await _favoriteRepository.IngredientFavoriteExists(user, ingredient);
@@ -147,7 +143,7 @@ namespace RecipeHub.ApplicationService.Services
 
             _logger.LogTrace("Added Ingredient to Favorites! Favorites: {@Favorites}", favorites);
 
-            return _mapper.Map<FavoritesResponse>(favorites);
+            return DtoMapping.Response(favorites);
         }
     }
 }

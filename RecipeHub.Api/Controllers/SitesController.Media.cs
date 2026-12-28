@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using RecipeHub.Api.Services;
 using RecipeHub.Domain.Entities;
@@ -29,7 +30,7 @@ public sealed partial class SitesController
         return used;
     }
 
-    [HttpGet("photos")]
+    [HttpGet("photos"), EnableRateLimiting("WebsiteHistory")]
     public async Task<IActionResult> Library()
     {
         var used = Usage(await Mine.AsNoTracking().SingleOrDefaultAsync());
@@ -51,7 +52,7 @@ public sealed partial class SitesController
         return Ok(new { id });
     });
 
-    [HttpDelete("photos/{id:guid}")]
+    [HttpDelete("photos/{id:guid}"), EnableRateLimiting("WebsiteHistory")]
     public Task<IActionResult> Remove(Guid id) => Write(async () =>
     {
         if (!await Photos.AnyAsync(p => p.Id == id)) return NotFound();

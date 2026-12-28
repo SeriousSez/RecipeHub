@@ -73,7 +73,14 @@
           @let t = themes[key];
           <button class="template" [attr.data-theme]="key" (click)="apply(key)" [style.background]="t.background" [style.color]="t.ink" [style.font-family]="fonts[t.headingFont]">
             {{ 'studio.'+key | translate }}
-            <span [style.color]="t.accent"><b></b><b></b><b></b></span>
+            <span class="siteSample" aria-hidden="true" [style.--theme]="t.accent">
+              <small>{{'studio.home'|translate}}　 {{'studio.navrecipes'|translate}}　 {{'studio.navbooks'|translate}}</small>
+              <span class="miniHero">
+                <img [src]="previewPhoto(key) || 'assets/images/food-cluster.jpg'" alt="">
+                <strong>{{page.title || ('studio.navrecipes'|translate)}}</strong>
+              </span>
+              <small>{{(key==='mediterranean'?'studio.navbooks':'studio.navrecipes')|translate}}</small>
+            </span>
           </button>
         }
       } @else {
@@ -180,6 +187,7 @@
               <input type="file" [disabled]="uploading" accept="image/jpeg,image/png" (change)="upload($any($event.target),b.id)">
             </span>
           </label>
+          <p class="limits">{{'studio.uploadHint'|translate}}</p>
           <button class="restore" (click)="openMedia(mediaDialog,'block')">{{'studio.choosePhoto'|translate}} →</button>
           @if (b.photoId) {
             <button class="remove" (click)="patch({photoId:undefined})">{{ 'studio.clear' | translate }}</button>
@@ -351,7 +359,8 @@
   @if(mediaOpen && media;as lib){
     <div class="mediaGrid">
       <div>
-        <p>{{lib.photos.length}} / 128 · {{(lib.bytes/1048576).toFixed(1)}} / {{lib.limit/1048576}} MB</p>
+        <p>{{lib.photos.length}} / 128 {{'studio.photosUnit'|translate}} · {{(lib.bytes/1048576).toFixed(1)}} / {{lib.limit/1048576}} MiB</p>
+        <p class="limits">{{'studio.uploadHint'|translate}} {{'studio.storageHint'|translate}}</p>
         <label class="upload"><span>＋ {{'studio.upload'|translate}}</span>
           <input type="file" [disabled]="uploading" accept="image/jpeg,image/png" (change)="upload($any($event.target),'library')">
         </label>

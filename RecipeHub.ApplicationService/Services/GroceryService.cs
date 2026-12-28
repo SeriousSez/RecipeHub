@@ -1,4 +1,3 @@
-using AutoMapper;
 using Microsoft.Extensions.Logging;
 using RecipeHub.ApplicationService.Interfaces;
 using RecipeHub.Domain.Entities.Grocery;
@@ -16,21 +15,19 @@ namespace RecipeHub.ApplicationService.Services
         private readonly ILogger<GroceryService> _logger;
         private readonly IGroceryRepository _groceryRepository;
         private readonly IUserRepository _userRepository;
-        private readonly IMapper _mapper;
 
-        public GroceryService(ILogger<GroceryService> logger, IGroceryRepository groceryRepository, IUserRepository userRepository, IMapper mapper)
+        public GroceryService(ILogger<GroceryService> logger, IGroceryRepository groceryRepository, IUserRepository userRepository)
         {
             _logger = logger;
             _groceryRepository = groceryRepository;
             _userRepository = userRepository;
-            _mapper = mapper;
         }
 
         public async Task<GroceryListResponse> GetGroceryList(string userId)
         {
             var groceryList = await _groceryRepository.GetByUserId(userId);
 
-            return _mapper.Map<GroceryListResponse>(groceryList);
+            return DtoMapping.Response(groceryList);
         }
 
         public async Task Create(Guid userId)

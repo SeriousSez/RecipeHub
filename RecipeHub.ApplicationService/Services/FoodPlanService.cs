@@ -1,4 +1,3 @@
-using AutoMapper;
 using RecipeHub.ApplicationService.Interfaces;
 using RecipeHub.Domain.Entities.Plan;
 using RecipeHub.Domain.Models;
@@ -17,14 +16,12 @@ namespace RecipeHub.ApplicationService.Services
         private readonly IPlanRepository _planRepository;
         private readonly IRecipeRepository _recipeRepository;
         private readonly IUserRepository _userRepository;
-        private readonly IMapper _mapper;
 
-        public FoodPlanService(IPlanRepository planRepository, IRecipeRepository recipeRepository, IUserRepository userRepository, IMapper mapper)
+        public FoodPlanService(IPlanRepository planRepository, IRecipeRepository recipeRepository, IUserRepository userRepository)
         {
             _planRepository = planRepository;
             _recipeRepository = recipeRepository;
             _userRepository = userRepository;
-            _mapper = mapper;
         }
 
         public async Task<ICollection<FoodPlanEntryResponse>> Get(string userId, DateTime start, DateTime end)
@@ -128,7 +125,7 @@ namespace RecipeHub.ApplicationService.Services
 
         private FoodPlanEntryResponse ToResponse(PlannedRecipe entry, DateTime occurrenceDate)
         {
-            var response = _mapper.Map<FoodPlanEntryResponse>(entry);
+            var response = DtoMapping.Response(entry);
             response.OccurrenceDate = occurrenceDate.Date;
             return response;
         }

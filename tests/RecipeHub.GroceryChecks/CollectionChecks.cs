@@ -186,7 +186,10 @@ internal static class CollectionChecks
             new { profile.userId, profile.bio, profile.profileTheme, profile.featuredRecipeIds, isPublic }));
         await Profile(false);
         Check(await Status(guest.GetAsync("/account/public/anna"), 404) && await Status(guest.GetAsync(list), 404)
-            && await Status(a.GetAsync("/account/public-profile"), 200), "hidden profile still editable and directory hidden");
+            && await Status(guest.GetAsync(list + "/garden-bowl"), 404)
+            && await Status(guest.GetAsync(list + "/garden-bowl/cover"), 404)
+            && await Status(guest.GetAsync("/sites/head?username=anna&collections=true&slug=garden-bowl"),404)
+            && await Status(a.GetAsync("/account/public-profile"), 200), "hidden profile suppresses directory, direct links, metadata and covers");
         await Profile(true);
         Check(await Status(a.PutAsJsonAsync(api + "/featured", new[] { secondId, id }), 204) &&
             (await Json(await guest.GetAsync(list)))[0].GetProperty("id").GetGuid() == secondId &&

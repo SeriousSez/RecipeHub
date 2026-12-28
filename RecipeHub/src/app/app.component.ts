@@ -1,4 +1,4 @@
-import { Component, OnInit, ViewEncapsulation } from '@angular/core';
+import { Component, HostListener, OnInit, ViewEncapsulation } from '@angular/core';
 import { LanguageService } from './shared/services/language.service';
 import { ThemeService } from './shared/services/theme.service';
 import { UserService } from './shared/services/user.service';
@@ -15,6 +15,14 @@ export class AppComponent implements OnInit {
   title = 'Recipe Hub';
 
   constructor(private languageService: LanguageService, private themeService: ThemeService, private groceries: GroceryService, private users: UserService) { }
+
+  // Back/forward restoration can bypass HTTP revalidation even with no-store.
+  @HostListener('window:pageshow', ['$event'])
+  onPageShow(event: PageTransitionEvent) {
+    if (event.persisted && /^\/(?:@|%40|profile\/|recipe\/)/i.test(location.pathname)) {
+      location.reload();
+    }
+  }
 
   ngOnInit(): void {
     this.themeService.init();

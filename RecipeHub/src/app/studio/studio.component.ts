@@ -80,6 +80,12 @@ export class StudioComponent implements OnDestroy {
   readonly layouts = layouts;
   readonly styleOptions = styleOptions;
   readonly controls = Object.keys(styleOptions) as (keyof typeof styleOptions)[];
+  previewPhoto(key:string){
+    const id = this.page.blocks.find(b=>b.kind==='hero' && b.photoId)?.photoId;
+    if(id && this.photos[id])return this.photos[id];
+    const cards=Object.values(this.view.recipes).flat().filter(r=>r.hasPhoto);
+    return cards.length ? this.library.photo(cards[this.templates.indexOf(key)%cards.length].id) : '';
+  }
   readonly templates = Object.keys(themes);
   readonly themes = themes;
   readonly fonts = fonts;

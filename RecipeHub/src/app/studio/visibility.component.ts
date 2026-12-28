@@ -1,4 +1,4 @@
-import { Component, OnDestroy, inject } from '@angular/core';
+import { Component, Input, OnDestroy, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
 import { Subscription, finalize } from 'rxjs';
@@ -14,6 +14,18 @@ interface Copy {
 @Component({
   selector:'app-visibility', imports:[TranslateModule],
   template:`
+    @if(recipeId){
+      @if(error){<p role="alert">{{'studio.failed'|translate}}</p>}
+      @for(r of recipes;track r.id){
+        @if (r.id===recipeId) {
+          <div class="entry">
+            <strong role="status">{{(r.isPublic?'studio.publicRecipe':'studio.privateRecipe')|translate}}</strong>
+            <button type="button" class="change" [disabled]="saving" (click)="toggle(r)">{{(r.isPublic?'studio.withdraw':'studio.relist')|translate}}</button>
+          </div>
+          <p>{{(r.isPublic?'studio.impact':'studio.relistHint')|translate}}</p>
+        }
+      }
+    } @else {
     <details open (toggle)="$any($event.target).open && load()">
       <summary>{{'studio.visibility'|translate}}</summary>
       <p>{{'studio.impact'|translate}}</p>
@@ -34,9 +46,12 @@ interface Copy {
         }
       }
     </details>
+    }
   `,
   styles:[`
     :host{display:block;max-width:860px;margin:2rem auto;padding:1rem}
+    :host(.inEditor){max-width:none;margin:0;padding:0 0 .8rem}
+    .change:focus-visible{outline:3px solid currentColor;outline-offset:3px}
     details{margin:1.5rem 0;border-top:1px solid #80998b55;padding:1rem 0}
     summary{cursor:pointer;font:600 1.6rem Georgia,serif}
     p{font-size:.92em;line-height:1.6;white-space:pre-line}
@@ -56,6 +71,8 @@ export class VisibilityComponent implements OnDestroy {
   private http=inject(HttpClient);
   private i18n=inject(TranslateService);
   private requests=new Subscription();
+  @Input() recipeId?:string;
+  ngOnChanges(){if(this.recipeId)this.load();}
   recipes:Entry[]=[];
   copy?:Copy;
   saving=false;

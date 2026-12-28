@@ -1,4 +1,3 @@
-using AutoMapper;
 using Microsoft.Extensions.Logging;
 using RecipeHub.Domain.Entities.Recipe;
 using RecipeHub.Domain.Models;
@@ -18,22 +17,19 @@ namespace RecipeHub.ApplicationService.Services
         private readonly IImageRepository _imageRepository;
         private readonly IIngredientImageGenerator _ingredientImageGenerator;
         private readonly IIngredientClassificationService _ingredientClassificationService;
-        private readonly IMapper _mapper;
 
         public IngredientService(
             ILogger<IngredientService> logger,
             IIngredientRepository ingredientRepository,
             IImageRepository imageRepository,
             IIngredientImageGenerator ingredientImageGenerator,
-            IIngredientClassificationService ingredientClassificationService,
-            IMapper mapper)
+            IIngredientClassificationService ingredientClassificationService)
         {
             _logger = logger;
             _ingredientRepository = ingredientRepository;
             _imageRepository = imageRepository;
             _ingredientImageGenerator = ingredientImageGenerator;
             _ingredientClassificationService = ingredientClassificationService;
-            _mapper = mapper;
         }
 
         public async Task<Ingredient> Create(IngredientViewModel model)
@@ -48,7 +44,7 @@ namespace RecipeHub.ApplicationService.Services
                 }
             }
 
-            var ingredient = _mapper.Map<Ingredient>(model);
+            var ingredient = DtoMapping.Entity(model);
             var classification = await _ingredientClassificationService.ClassifyAsync(ingredient.Name);
             ingredient.CanonicalName = classification.CanonicalName;
             ingredient.Category = classification.Category;
@@ -78,7 +74,7 @@ namespace RecipeHub.ApplicationService.Services
             var ingredientList = new List<IngredientResponse>();
             foreach (var ingredient in ingredients)
             {
-                var ingredientResponse = _mapper.Map<IngredientResponse>(ingredient);
+                var ingredientResponse = DtoMapping.Response(ingredient);
                 ingredientList.Add(ingredientResponse);
             }
 
@@ -92,7 +88,7 @@ namespace RecipeHub.ApplicationService.Services
             var ingredientList = new List<IngredientResponse>();
             foreach (var ingredient in ingredients)
             {
-                var ingredientResponse = _mapper.Map<IngredientResponse>(ingredient);
+                var ingredientResponse = DtoMapping.Response(ingredient);
                 ingredientResponse.Image = null;
                 ingredientList.Add(ingredientResponse);
             }
@@ -139,7 +135,7 @@ namespace RecipeHub.ApplicationService.Services
             if (ingredient == null)
                 return null;
 
-            return _mapper.Map<IngredientResponse>(ingredient);
+            return DtoMapping.Response(ingredient);
         }
 
         public async Task<Ingredient> Update(IngredientResponse model)
@@ -162,7 +158,7 @@ namespace RecipeHub.ApplicationService.Services
                 if (image == null)
                 {
                     if (ingredient.Image != null) await _imageRepository.Delete(ingredient.Image);
-                    var newImage = _mapper.Map<Image>(model.Image);
+                    var newImage = DtoMapping.Entity(model.Image);
                     await _imageRepository.Create(newImage);
                 }
             }
@@ -291,7 +287,7 @@ namespace RecipeHub.ApplicationService.Services
 
                 await _ingredientRepository.Update(ingredient);
 
-                var result = _mapper.Map<IngredientResponse>(ingredient);
+                var result = DtoMapping.Response(ingredient);
                 return (true, null, result);
             }
             catch (Exception ex)

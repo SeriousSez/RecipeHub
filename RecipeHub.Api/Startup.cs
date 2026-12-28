@@ -79,6 +79,22 @@ namespace RecipeHub
             services.AddRateLimiter(options =>
             {
                 options.RejectionStatusCode = 429;
+                // Admit uploads before binding base64 bodies. Covers and library
+                // photos share the same decoder and a bounded FIFO on each worker.
+                options.AddConcurrencyLimiter("WebsiteImage", limiter =>
+                {
+                    limiter.PermitLimit = 1;
+                    limiter.QueueLimit = 6;
+                    limiter.QueueProcessingOrder = QueueProcessingOrder.OldestFirst;
+                });
+                // History can include eleven near-limit JSON documents. Keep only
+                // one archive materialized at a time on the shared x86 worker.
+                options.AddConcurrencyLimiter("WebsiteHistory", limiter =>
+                {
+                    limiter.PermitLimit = 1;
+                    limiter.QueueLimit = 12;
+                    limiter.QueueProcessingOrder = QueueProcessingOrder.OldestFirst;
+                });
                 options.AddPolicy("Assistant", context => RateLimitPartition.GetFixedWindowLimiter(
                     context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
                     _ => new FixedWindowRateLimiterOptions { PermitLimit = 90, Window = TimeSpan.FromMinutes(1) }));
@@ -452,13 +468,6 @@ namespace RecipeHub
                     options.UseInMemoryDatabase(databaseName: "RecipeHub");
                 }
             });
-
-            services.AddAutoMapper(cfg =>
-            {
-                // Disable method mapping to avoid scanning extension methods like MaxFloat that break generic constraints
-                cfg.ShouldMapMethod = _ => false;
-                cfg.AddProfile<Api.AutoMapper>();
-            }, typeof(Startup));
         }
 
     }

@@ -1,4 +1,3 @@
-using AutoMapper;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Logging;
 using RecipeHub.ApplicationService.Interfaces;
@@ -19,7 +18,6 @@ namespace RecipeHub.ApplicationService.Services
     public class UserService : IUserService
     {
         private readonly ILogger<UserService> _logger;
-        private readonly IMapper _mapper;
         private readonly UserManager<User> _userManager;
         private readonly IUserRepository _userRepository;
         private readonly IIdentityManager _identityManager;
@@ -30,7 +28,6 @@ namespace RecipeHub.ApplicationService.Services
 
         public UserService(
             ILogger<UserService> logger,
-            IMapper mapper,
             UserManager<User> userManager,
             IUserRepository userRepository,
             IIdentityManager identityManager,
@@ -40,7 +37,6 @@ namespace RecipeHub.ApplicationService.Services
             IPublicProfileRepository publicProfileRepository)
         {
             _logger = logger;
-            _mapper = mapper;
             _userManager = userManager;
             _userRepository = userRepository;
             _identityManager = identityManager;
@@ -52,7 +48,7 @@ namespace RecipeHub.ApplicationService.Services
 
         public async Task<IdentityResult> Create(RegistrationViewModel model)
         {
-            var userIdentity = _mapper.Map<User>(model);
+            var userIdentity = DtoMapping.Entity(model);
             var result = await _userManager.CreateAsync(userIdentity, model.Password);
             if (result.Succeeded == false)
                 return result;
@@ -90,7 +86,7 @@ namespace RecipeHub.ApplicationService.Services
             user.Lastname = model.LastName;
             var result = await _userManager.UpdateAsync(user);
             if (!result.Succeeded) return null;
-            var response = _mapper.Map<UserResponse>(user);
+            var response = DtoMapping.Response(user);
             response.Role = await _identityManager.GetUserRole(user);
             return response;
         }
@@ -175,7 +171,7 @@ namespace RecipeHub.ApplicationService.Services
                     .Where(recipesById.ContainsKey)
                     .Select(id =>
                     {
-                        var response = _mapper.Map<RecipeResponse>(recipesById[id]);
+                        var response = DtoMapping.Response(recipesById[id]);
                         response.Creator = user.UserName;
                         return response;
                     })
@@ -201,7 +197,7 @@ namespace RecipeHub.ApplicationService.Services
         public async Task<UserResponse> Get(Guid id)
         {
             var user = await _userRepository.Get(id);
-            var userResponse = _mapper.Map<UserResponse>(user);
+            var userResponse = DtoMapping.Response(user);
             userResponse.Role = await _identityManager.GetUserRole(user);
 
             return userResponse;
@@ -219,7 +215,7 @@ namespace RecipeHub.ApplicationService.Services
         public async Task<UserResponse> GetByUserId(Guid id)
         {
             var user = await _userRepository.GetByUserId(id);
-            var userResponse = _mapper.Map<UserResponse>(user);
+            var userResponse = DtoMapping.Response(user);
             userResponse.Role = await _identityManager.GetUserRole(user);
 
             return userResponse;
@@ -231,7 +227,7 @@ namespace RecipeHub.ApplicationService.Services
             if (user == null)
                 return null;
 
-            var userResponse = _mapper.Map<UserResponse>(user);
+            var userResponse = DtoMapping.Response(user);
             userResponse.Role = await _identityManager.GetUserRole(user);
 
             return userResponse;
@@ -243,7 +239,7 @@ namespace RecipeHub.ApplicationService.Services
             if (user == null)
                 return null;
 
-            var userResponse = _mapper.Map<UserResponse>(user);
+            var userResponse = DtoMapping.Response(user);
             userResponse.Role = await _identityManager.GetUserRole(user);
 
             return userResponse;
@@ -256,7 +252,7 @@ namespace RecipeHub.ApplicationService.Services
             var userList = new List<UserResponse>();
             foreach (var user in users)
             {
-                var userResponse = _mapper.Map<UserResponse>(user);
+                var userResponse = DtoMapping.Response(user);
                 userResponse.Role = await _identityManager.GetUserRole(user);
                 userList.Add(userResponse);
             }
@@ -338,7 +334,7 @@ namespace RecipeHub.ApplicationService.Services
 
                 await _userRepository.UpdateSettings(settings);
 
-                var response = _mapper.Map<UserSettingsResponse>(settings);
+                var response = DtoMapping.Response(settings);
                 response.MyRecipesTheme = settings.MyRecipesTheme ?? settings.RecipesTheme ?? "Pretty";
                 return response;
             }
@@ -368,7 +364,7 @@ namespace RecipeHub.ApplicationService.Services
                     return null;
 
                 settings.MyRecipesTheme = settings.MyRecipesTheme ?? settings.RecipesTheme ?? "Pretty";
-                var settingsResponse = _mapper.Map<UserSettingsResponse>(settings);
+                var settingsResponse = DtoMapping.Response(settings);
                 settingsResponse.MyRecipesTheme = settings.MyRecipesTheme ?? "Pretty";
 
                 return settingsResponse;
