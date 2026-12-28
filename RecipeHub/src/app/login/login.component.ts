@@ -64,7 +64,12 @@ export class LoginComponent implements OnInit, OnDestroy {
       this.isRequesting = true;
       this.userService.login(value)
         .subscribe(result => {
-          this.router.navigate(['/recipes'], { queryParams: { brandNew: true, email: value.identity } });
+          const back = this.activatedRoute.snapshot.queryParamMap.get('returnUrl');
+          if (back && /^\/assistant(?:\?(?:request=[\w-]{43}|draft=[0-9a-f-]{36}))?$/.test(back)) {
+            this.router.navigateByUrl(back);
+          } else {
+            this.router.navigate(['/recipes'], { queryParams: { brandNew: true, email: value.identity } });
+          }
           this.isRequesting = false;
         }, errors => {
           this.isRequesting = false;

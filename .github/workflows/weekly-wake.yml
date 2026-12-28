@@ -1,0 +1,19 @@
+name: Wake RecipeHub on Sunday
+on:
+  schedule:
+    - cron: '53 8 * * 0'
+      timezone: Europe/Copenhagen
+    - cron: '7,37 9 * * 0'
+      timezone: Europe/Copenhagen
+
+permissions: {}
+jobs:
+  ping:
+    if: vars.SIMPLY_CRON_ENABLED != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Wake the API without credentials
+        run: |
+          status=$(curl --silent --show-error --max-time 25 --output /dev/null --write-out '%{http_code}' https://recipes.api.sezginsahin.dk/api/health/ping)
+          test "$status" = 200

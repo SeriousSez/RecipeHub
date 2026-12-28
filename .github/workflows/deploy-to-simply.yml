@@ -23,7 +23,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  DOTNET_VERSION: "8.0.x"
+  DOTNET_VERSION: "10.0.x"
   PROJECT_PATH: "RecipeHub.Api/RecipeHub.Api.csproj"
   PUBLISH_PATH: "./publish"
   RUNTIME_IDENTIFIER: "win-x86"
@@ -88,6 +88,7 @@ jobs:
         with:
           filters: |
             api:
+              - 'RecipeHub/**'
               - 'RecipeHub.Api/**'
               - 'tests/RecipeHub.TranslationTests/**'
               - 'tests/RecipeHub.AiTests/**'
@@ -101,6 +102,9 @@ jobs:
 
   build-api:
     needs: detect-changes
+    env:
+      PilotNet10: 'true'
+      IncludeAssistantPlanner: 'true'
     if: needs.detect-changes.outputs.api == 'true' || github.event_name == 'workflow_dispatch'
     runs-on: windows-latest
     outputs:
@@ -114,9 +118,21 @@ jobs:
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Compile the embedded planner
+        working-directory: ${{ env.ANGULAR_WORKING_DIR }}
+        run: |
+          npm ci --legacy-peer-deps --ignore-scripts --no-audit --no-fund
+          if ($LASTEXITCODE) { throw 'Planner dependency installation failed.' }
+          npm run build-assistant
+
       - name: Restore and build API
         run: |
           dotnet restore
+          if ($LASTEXITCODE) { throw 'Restore failed.' }
           dotnet build --configuration Release --no-restore
 
       - name: Test security, reliability and translations with simulated provider responses
@@ -134,6 +150,16 @@ jobs:
             --self-contained true `
             -p:CopyLocalLockFileAssemblies=true `
             --output ${{ env.PUBLISH_PATH }}
+          if ($LASTEXITCODE) { throw 'Publish failed.' }
+          $app = Join-Path $env:PUBLISH_PATH 'RecipeHub.Api'
+          $bytes = [IO.File]::ReadAllBytes("$app.exe")
+          $runtime = (Get-Content "$app.runtimeconfig.json" -Raw | ConvertFrom-Json).runtimeOptions
+          if ([BitConverter]::ToUInt16($bytes, [BitConverter]::ToInt32($bytes, 60) + 4) -ne 0x14c -or
+              $runtime.tfm -ne 'net10.0' -or !$runtime.includedFrameworks -or
+              !(Test-Path "$env:PUBLISH_PATH/coreclr.dll") -or !(Test-Path "$env:PUBLISH_PATH/Jint.dll") -or
+              (Get-FileHash "$env:PUBLISH_PATH/planner.js").Hash -ne (Get-FileHash .build/assistant/planner.js).Hash) {
+            throw 'Expected a self-contained .NET 10 x86 API with the embedded planner.'
+          }
           echo "publish_path=${{ env.PUBLISH_PATH }}" >> $env:GITHUB_OUTPUT
 
       - name: Reject private runtime files before archiving the API
@@ -141,7 +167,7 @@ jobs:
         run: |
           $private = Get-ChildItem $env:PUBLISH_PATH -Recurse -Force -File |
             Where-Object { $_.FullName -match '[\\/](App_Data|logs)[\\/]' -or
-              $_.Name -match '^appsettings\.(.*\.)?(local|Production)\.json$|\.(pfx|pem|key|db)$' }
+              $_.Name -match '^appsettings\.(.*\.)?(local|Production)\.json$|\.(pfx|pem|key|db|dpapi|sql|log|env|bak)$|pilot|odense\.json' }
           if ($private) { throw "Private runtime files found in the API publish directory." }
 
       - name: Upload API artifact
@@ -300,6 +326,15 @@ jobs:
               TimeoutSeconds = 120
             }
             GrocerySync = @{ Enabled = $true }
+            Assistant = @{
+              Enabled = $true
+              Embedded = $true
+              WeeklyEnabled = $true
+              Issuer = 'https://recipes.api.sezginsahin.dk'
+              Web = 'https://recipes.sezginsahin.dk'
+              ClientId = 'https://chatgpt.com/oauth/codex/client.json'
+              RenewalDays = 30
+            }
             # UTC attempt ceilings shared by all API workers. Missing or zero limits deny transport.
             ProviderBudgets = @{
               ShelfAtlas = @{ PerMinute = 20; Daily = 32; Monthly = 100 }
@@ -404,11 +439,11 @@ jobs:
 
           Write-Host "✅ Artifact check passed (SCD + win-x86 + OutOfProcess compatible layout)."
 
-      - name: Validate JWT configuration without starting the API
+      - name: Validate JWT and assistant configuration without starting the API
         shell: pwsh
         run: |
           & (Join-Path $env:PUBLISH_PATH "RecipeHub.Api.exe") --validate-jwt
-          if ($LASTEXITCODE -ne 0) { throw "Invalid JWT configuration. Stopping before maintenance." }
+          if ($LASTEXITCODE -ne 0) { throw "Invalid API configuration. Stopping before maintenance." }
 
       - name: Prepare web.config and logs for startup diagnostics
         shell: pwsh
@@ -617,7 +652,17 @@ jobs:
             }
             return $response
           }
-          foreach ($route in '/dashboard/getusers','/account/getsettings','/foodplan','/grocery/list','/grocery/preferences') {
+          $metadata = '/.well-known/oauth-protected-resource/mcp'
+          $resource = (Read-RecipeHubResponse $metadata).Content | ConvertFrom-Json
+          $server = (Read-RecipeHubResponse '/.well-known/oauth-authorization-server').Content | ConvertFrom-Json
+          $init = Invoke-WebRequest "$api/mcp" -Method Post -ContentType 'application/json' -TimeoutSec 20 -MaximumRedirection 0 -SkipHttpErrorCheck -Body '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}'
+          if ($resource.resource -ne "$api/mcp" -or $resource.authorization_servers -notcontains $api -or
+              $server.issuer -ne $api -or !$server.client_id_metadata_document_supported -or
+              $server.code_challenge_methods_supported -notcontains 'S256' -or $init.StatusCode -ne 401 -or
+              "$($init.Headers['WWW-Authenticate'])" -notlike "*$api$metadata*") {
+            throw 'Unexpected desktop discovery or OAuth challenge.'
+          }
+          foreach ($route in '/assistant','/dashboard/getusers','/account/getsettings','/foodplan','/grocery/list','/grocery/preferences') {
             $challenge = Invoke-WebRequest "$api$route" -Headers @{ Origin = $origin } -TimeoutSec 20 -MaximumRedirection 0 -SkipHttpErrorCheck
             if ($challenge.StatusCode -ne 401 -or $challenge.Headers['Access-Control-Allow-Origin'] -notcontains $origin) {
               throw "Expected a bearer challenge with CORS on $route."

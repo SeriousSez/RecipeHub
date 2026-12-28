@@ -22,6 +22,12 @@ namespace RecipeHub
                 var configuration = new ConfigurationBuilder().SetBasePath(AppContext.BaseDirectory)
                     .AddJsonFile("appsettings.Production.json").Build();
                 _ = new JwtKeyRing(configuration);
+                if (configuration.GetValue<bool>("Assistant:Enabled"))
+                {
+                    var assistant = Api.Assistant.AssistantOptions.Load(configuration);
+                    if (!assistant.Desktop || assistant.Node != null || !File.Exists(assistant.Worker))
+                        throw new InvalidOperationException("Expected desktop registration and embedded planner.");
+                }
                 return;
             }
 

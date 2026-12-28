@@ -11,6 +11,8 @@ namespace RecipeHub.Domain.Models
         public string ShoppingPreference { get; set; } = "balanced";
         public string CountryCode { get; set; } = "DK";
         public bool ForceRefresh { get; set; }
+        [System.Text.Json.Serialization.JsonIgnore]
+        public bool SkipCampaigns { get; set; }
         public List<string> ExcludedChains { get; set; } = new();
         public List<string> PreferredChains { get; set; } = new();
         public List<string> Avoid { get; set; } = new();

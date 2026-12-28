@@ -16,6 +16,8 @@ describe('Authenticated grocery synchronization', () => {
     const open = () => new GrocerySync('first', http as any, '/grocery/list', user as any, () => {});
     const failure = (status: number) => throwError(() => new HttpErrorResponse({ status }));
     beforeEach(() => {
+        // A randomized first spec can inherit another suite's guest import.
+        localStorage.clear();
         owner = 'first';
         localStorage.setItem(key, JSON.stringify({ owner, snapshot, queue: [] }));
         http = { get: jasmine.createSpy().and.returnValue(of(snapshot)), post: jasmine.createSpy() };
@@ -135,6 +137,19 @@ describe('Authenticated grocery synchronization', () => {
         expect(sync.items[0].amount).toBe(20);
     }));
 
+    it('rebases an offline addition over an assistant week without replacing either source', fakeAsync(() => {
+        const planner = { ...oats, itemId:crypto.randomUUID(), stamp:'assistant', sourceWeek:'2027-01-04' };
+        const manual = { ...oats, itemId:crypto.randomUUID(), stamp:'mine', name:'Manual' };
+        http.post.and.returnValues(failure(412), of({ operationId:'mine', listId:'list', version:3 }));
+        http.get.and.returnValues(of({ ...snapshot, version:2, items:[oats,planner] }),
+            of({ ...snapshot, version:3, items:[oats,planner,manual] }));
+        sync.enqueue({kind:'add', items:[manual], operationId:'mine'});
+        tick();
+        expect(http.post.calls.mostRecent().args[2].headers.get('If-Match')).toBe('"list:2"');
+        expect(sync.pending).toBe(0);
+        expect(sync.items.map(x => x.itemId)).toEqual([oats.itemId, planner.itemId, manual.itemId]);
+    }));
+
     it('prefers a v2 receipt over the unowned list and never combines the guest snapshot', () => {
         localStorage.setItem('recipehub-grocery-ingredients', JSON.stringify([oats]));
         localStorage.setItem('recipehub-grocery-v2:first', JSON.stringify({ ingredients: [oats], migrated: true }));
@@ -149,7 +164,7 @@ describe('Authenticated grocery synchronization', () => {
         const legacyKey = 'recipehub-grocery-ingredients';
         localStorage.setItem(legacyKey, JSON.stringify([{ ...oats, amountType: 'Liter' }, { amount: -1 }, { ...oats, name: 'Snack' }]));
         const review = new LegacyGroceries(sync, 'first');
-        review.backup(review.sources[0]);
+        review.backup(review.sources.find(source => source.key === legacyKey)!);
         await review.preview();
         expect(http.post).not.toHaveBeenCalled();
         review.agreed = true;

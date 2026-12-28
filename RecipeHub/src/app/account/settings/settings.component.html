@@ -6,6 +6,7 @@
                 <p class="account-kicker">{{ 'account.kicker' | translate }}</p>
                 <h1>{{ 'account.accountInformation' | translate }}</h1>
             </div>
+            <a class="btn btn-outline-primary mb-3" routerLink="/assistant">{{ 'assistant.title' | translate }}</a>
             <form class="account-form" [formGroup]="profileForm" (ngSubmit)="updateProfile()" (change)="profileChanged()">
                 <div class="field-grid">
                     <div class="field-group"><label for="settings-user-name">{{ 'account.usernameLabel' | translate }}</label><input id="settings-user-name" class="form-control" formControlName="UserName" autocomplete="off"></div>

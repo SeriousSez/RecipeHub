@@ -61,7 +61,7 @@ public sealed class MadprisGroceryOfferService(DealRequests reads, IHttpContextA
         }
 
         var directory = Fetch("Stores", new[] { "local" }, _ => $"stores?{geo}&limit=500", 30);
-        var campaigns = Fetch("ShelfAtlas", terms, q => $"offers/search?q={q}&order=relevance&{geo}", 30);
+        var campaigns = Fetch("ShelfAtlas", model.SkipCampaigns ? [] : terms, q => $"offers/search?q={q}&order=relevance&{geo}", 30);
         var catalogue = Fetch("Madpris", terms.Select(DealMatch.CatalogueQuery).Distinct().ToArray(),
             q => $"api/merged-products?q={q}&page=1", 60);
         var feedback = new Dictionary<(string, string), int>();

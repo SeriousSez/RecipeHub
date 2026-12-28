@@ -1,0 +1,165 @@
+<main>
+    <a routerLink="/account/settings">← {{ 'account.accountInformation' | translate }}</a>
+    <h1>{{ 'assistant.title' | translate }}</h1>
+    @if (status; as s) {
+        <p class="identity">{{ s.username }} @if (request || (s.scopes && !id)) { · {{ s.client }} · {{ s.callback }} }</p>
+        @if (request && s.requested) {
+            <section>
+                <h2>{{ 'assistant.request' | translate }}</h2>
+                <p>{{ 'assistant.disclosure' | translate }}</p>
+                <ul>@for (scope of s.requested; track scope) {
+                    <li>{{ ('assistant.' + scope.replace('.', '_')) | translate:{days:s.renewalDays} }} <small>{{ scope }}</small></li>
+                }</ul>
+                <div class="actions">
+                    <button class="btn btn-outline-secondary" [disabled]="busy" (click)="consent(false)">{{ 'assistant.deny'|translate }}</button>
+                    <button class="btn btn-primary" [disabled]="busy" (click)="consent(true)">{{ 'assistant.allow'|translate }}</button>
+                </div>
+            </section>
+        } @else if (draft; as d) {
+            <section>
+                <h2>{{ day(d.start,0) }} – {{ day(d.start,6) }} · {{ (d.adults === 1 ? 'assistant.oneAdult' : 'assistant.adults') | translate:{count:d.adults} }}</h2>
+                <small>{{ 'assistant.expires' | translate }} {{ expiration(d.expiresUtc) }}</small>
+                <div class="plan-summary" [class.partial]="d.report.checkout == null">
+                    <div>{{ 'assistant.budget'|translate }}<strong>{{ format.amount.format(d.report.targets.budget) }} DKK</strong></div>
+                    <div>{{ (d.report.checkout == null ? 'assistant.subtotal' : 'assistant.checkout')|translate }}
+                        <strong>{{ (d.report.checkout ?? d.report.pricedSubtotal) == null ? '—' : format.price.format(d.report.checkout ?? d.report.pricedSubtotal!) + ' DKK' }}</strong>
+                    </div>
+                </div>
+                @if (d.report.checkout == null) {
+                    <div class="coverage">
+                        @if (d.report.missing.length) {
+                            <strong>{{ 'deal.missing'|translate }} ({{ d.report.missing.length }})</strong>
+                            <ul>@for (name of d.report.missing; track $index) { <li>{{ ingredient(name) }}</li> }</ul>
+                        }
+                        {{ 'assistant.partial'|translate }}
+                    </div>
+                } @else if (!d.report.meetsTargets) { <p class="attention">{{ 'assistant.gaps' | translate }}</p> }
+                <small>{{ 'assistant.estimate'|translate }}</small>
+                <div class="sources">@for (provider of d.report.providers; track $index) {
+                    <small>{{ provider.provider === 'catalogue' ? ('assistant.catalogue'|translate) :
+                        provider.provider === 'Stores' ? ('assistant.stores'|translate) : provider.provider }} ·
+                        {{ (provider.status === 'ok' ? 'assistant.checked' : 'deal.' + provider.status)|translate }}</small>
+                }</div>
+                <div class="week">
+                    @for (meals of d.days; track $index; let i = $index) {
+                        <div>
+                            <b>{{ day(d.start,i) }}
+                                <small>{{ d.report.dailyPerAdult[i].kcal }} kcal · {{ format.amount.format(d.report.dailyPerAdult[i].protein) }} g {{ 'deal.protein'|translate }}</small>
+                            </b>
+                            @for (dish of meals; track $index) {
+                                <details><summary><small>{{ ('deal.slot' + $index)|translate }}</small>{{ dish.title }}</summary>
+                                    <small>{{ dish.kcal }} kcal · {{ format.amount.format(dish.protein) }} g {{ 'deal.protein'|translate }}</small>
+                                    @for (item of dish.items; track $index) { <small>{{ ingredient(item.name) }} · {{ quantity(item.amount,item.amountType) }}</small> }
+                                    {{ dish.instructions }}
+                                </details>
+                            }
+                        </div>
+                    }
+                </div>
+                <div class="batches">
+                    @for (session of d.report.schedule; track session.day) {
+                        <div><b>{{ 'deal.batch'|translate }} · {{ day(d.start,session.day - 1) }}</b>
+                            @for (meal of session.cook; track $index) { <small>{{ meal.servings }} × {{ meal.title }}</small> }
+                        </div>
+                    }
+                </div>
+                <div class="shopping">
+                    <div>
+                        <h3>{{ 'assistant.add' | translate }}</h3>
+                        @for (item of d.changes.needs; track $index) {
+                            <div class="line"><span>{{ ingredient(item.name) }}</span><span>{{ quantity(item.amount,item.amountType) }}</span></div>
+                        }
+                        @if (d.report.pantryUsed?.length) {
+                            <h3>{{ 'assistant.fromPantry'|translate }}</h3>
+                            @for (item of d.report.pantryUsed; track $index) {
+                                <div class="line"><span>{{ ingredient(item.name) }}</span><span>{{ quantity(item.amount,item.unit) }}</span></div>
+                            }
+                        }
+                    </div>
+                    <div>
+                        <h3>{{ 'assistant.prices' | translate }}</h3>
+                        @for (line of d.report.purchases; track $index) {
+                            <div class="line">
+                                <span>{{ line.packages }} × {{ ingredient(line.name) }}
+                                    <small>{{ line.chain }} · {{ (line.status === 'verified' ? 'deal.verified' : 'deal.estimate')|translate }}
+                                        @if (line.membershipRequired) { · {{ 'deal.member'|translate }} }
+                                        @if (line.validTo) { · {{ line.validTo.slice(0,10) }} }
+                                    </small>
+                                </span>
+                                <span>{{ format.price.format(line.checkout) }} DKK</span>
+                            </div>
+                        }
+                    </div>
+                </div>
+                @if (d.replace) {
+                    <h3 class="attention">{{ 'assistant.remove'|translate }}</h3>
+                    @for (item of d.changes.current.concat(d.changes.previous); track $index) {
+                        <div>{{ day(item.plannedDate,0) }} · {{ slot(item.mealSlot) }} · {{ item.servings }} × {{ item.title }}</div>
+                    }
+                    @for (item of d.changes.old; track $index) { <div>{{ item.name }} · {{ quantity(item.amount,item.amountType) }}</div> }
+                    @if (!d.blocked) {
+                        <label><input type="checkbox" [(ngModel)]="replace"> {{ 'assistant.replace'|translate }}</label>
+                    }
+                }
+                @if (d.blocked || !ready) { <p class="attention">{{ 'assistant.blocked'|translate }}</p> }
+                <p class="note">{{ 'assistant.decision'|translate }}</p>
+                <div class="actions decisions">
+                    <button class="btn btn-outline-danger" (click)="decide(false)" [disabled]="busy">{{ 'assistant.cancel'|translate }}</button>
+                    <button class="btn btn-primary" (click)="decide(true)" [disabled]="busy || !ready || d.blocked || d.replace !== replace">{{ 'assistant.approve'|translate }}</button>
+                </div>
+            </section>
+        } @else if (!id && !request) {
+            @if (s.weeklyDraft) {
+                <p role="status"><a [href]="'/assistant?draft=' + s.weeklyDraft">{{ 'assistant.review'|translate }}</a></p>
+            }
+            @if (s.scopes) {
+                <section>
+                    <h2>{{ 'assistant.access'|translate }}</h2>
+                    <p>{{ s.scopes.join(' · ') }}</p>
+                    @if (s.expiresUtc) { <small>{{ 'assistant.expires'|translate }} {{ expiration(s.expiresUtc) }}</small> }
+                    <button class="btn btn-outline-danger" [disabled]="busy" (click)="revoke()">{{ 'assistant.revoke'|translate }}</button>
+                </section>
+            }
+            <section>
+                <h2>{{ 'deal.targets' | translate }}</h2>
+                <p>{{ 'assistant.setup'|translate }} <a routerLink="/food-plan">{{ 'foodPlan.heading'|translate }}</a></p>
+                <div class="fields">
+                    @for (key of fields; track key) {
+                        <label>{{ (key === 'sessions' || key === 'visits' ? 'assistant.' + key : 'deal.' + key)|translate }}
+                            <input type="number" min="1" [(ngModel)]="targets[key]">
+                        </label>
+                    }
+                </div>
+                <label class="avoid">{{ 'deal.avoid'|translate }}<input [(ngModel)]="avoid"></label>
+                <div class="choices">
+                    @for (key of priorities; track key) {
+                        <label><input type="checkbox" [(ngModel)]="targets[key]"> {{ ('assistant.' + key)|translate }}</label>
+                    }
+                    @for (key of switches; track key) {
+                        <label><input type="checkbox" [(ngModel)]="targets[key]"> {{ ('deal.' + key)|translate }}</label>
+                    }
+                </div>
+                @if (s.weeklyEnabled || targets.weekly) {
+                    <h2 class="routine">{{ 'assistant.routine' | translate }}</h2>
+                    <label><input type="checkbox" [(ngModel)]="targets.weekly"> {{ 'assistant.weekly'|translate }}</label>
+                    <p class="note">{{ 'assistant.weeklyInfo'|translate }}</p>
+                    @if (targets.weekly) {
+                        <div class="actions">
+                            <fieldset>
+                                <legend>{{ 'assistant.language' | translate }}</legend>
+                                <label><input type="radio" name="language" [(ngModel)]="targets.language" value="da"> Dansk</label>
+                                <label><input type="radio" name="language" [(ngModel)]="targets.language" value="en"> English</label>
+                            </fieldset>
+                            @if (s.emailEnabled) {
+                                <label><input type="checkbox" [(ngModel)]="targets.notify"> {{ 'assistant.notify'|translate }}</label>
+                            }
+                        </div>
+                    }
+                }
+                <div class="actions"><button class="btn btn-primary" [disabled]="busy" (click)="save()">{{ 'assistant.save' | translate }}</button></div>
+            </section>
+        }
+    }
+    @if (message) { <p role="status">{{ ('assistant.' + message)|translate }}</p> }
+    @if (message === 'approved') { <a routerLink="/food-plan">{{ 'foodPlan.heading'|translate }}</a> }
+</main>

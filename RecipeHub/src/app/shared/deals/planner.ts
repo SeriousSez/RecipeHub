@@ -9,7 +9,7 @@ export interface Targets {
     adults: number; days: number; budget: number;
     kcalMin: number; kcalMax: number; proteinMin: number; proteinMax: number;
     distinct: number; repeatBreakfast: boolean; repeatSnack: boolean;
-    minutes: number; batch: boolean; freezer: boolean;
+    minutes: number; batch: boolean; freezer: boolean; economy?: boolean;
 }
 
 export const example = (): Targets => ({
@@ -100,7 +100,8 @@ export interface Plan {
 // Enumerate feasible days before pricing combinations of them. A day outside either
 // range cannot hide behind a weekly average.
 export function planWeek(pool: Meal[], targets: Targets, response: GroceryOfferSearchResponse,
-                         stock: PantryItem[], options: ShoppingOptions, visits: number, day = dayInDenmark()): Plan | undefined {
+                         stock: PantryItem[], options: ShoppingOptions, visits: number, day = dayInDenmark(),
+                         priceLimit = 48): Plan | undefined {
     const mains = pool.filter(m => m.slot === 'main');
     const breakfasts = pool.filter(m => m.slot === 'breakfast');
     const snacks = pool.filter(m => m.slot === 'snack');
@@ -133,6 +134,7 @@ export function planWeek(pool: Meal[], targets: Targets, response: GroceryOfferS
         for (const fixedS of targets.repeatSnack ? snacks : [undefined]) {
             const allowed = combos.filter(d => (!fixedB || d.meals[0] === fixedB) && (!fixedS || d.meals[3] === fixedS));
             const menu: DayMenu[] = [];
+            const frequency = new Map<DayMenu, number>();
             const uses = new Map<Meal,number>();
             const used = (m: Meal) => uses.get(m) ?? 0;
             const available = new Set(group);
@@ -140,10 +142,12 @@ export function planWeek(pool: Meal[], targets: Targets, response: GroceryOfferS
                 let pick: DayMenu | undefined;
                 let lowest = Infinity;
                 for (const d of allowed) {
-                    const [b,l,r,s] = d.meals;
+                    // A non-negative repeat/use penalty and at most two new mains.
+                    if (d.miss * 10000 - 40 >= lowest) continue;
+                    const b = d.meals[0], l = d.meals[1], r = d.meals[2], s = d.meals[3];
                     const fresh = +available.has(l) + +(l !== r && available.has(r));
                     if (available.size - fresh > 2 * (targets.days - i - 1)) continue;
-                    const repeat = menu.filter(x => x.meals.every((m,j) => m === d.meals[j])).length;
+                    const repeat = frequency.get(d) ?? 0;
                     const same = menu[i-1]?.meals;
                     const penalty = d.miss * 10000 + repeat * 200 + (used(l) + used(r)) * 8 +
                         (!fixedB ? used(b) * 6 + +(same?.[0] === b) * 10 : 0) +
@@ -153,6 +157,7 @@ export function planWeek(pool: Meal[], targets: Targets, response: GroceryOfferS
                 }
                 if (!pick) return;
                 menu.push(pick);
+                frequency.set(pick, (frequency.get(pick) ?? 0) + 1);
                 for (const meal of pick.meals) { uses.set(meal, used(meal)+1); available.delete(meal); }
             }
             const miss = menu.reduce((n,d) => n + d.miss, 0);
@@ -172,7 +177,7 @@ export function planWeek(pool: Meal[], targets: Targets, response: GroceryOfferS
     choose(0, []);
     let best: Plan | undefined;
     // Bound the expensive store subset search for large recipe libraries.
-    for (const {menu} of proposals.sort((a,b) => a.penalty-b.penalty).slice(0,48)) {
+    for (const {menu} of proposals.sort((a,b) => a.penalty-b.penalty).slice(0,priceLimit)) {
         const all = menu.flatMap(d => d.meals);
         const meals = [...new Set(all)];
         const portions = meals.map(m => all.filter(x => x === m).length * targets.adults);
@@ -186,7 +191,7 @@ export function planWeek(pool: Meal[], targets: Targets, response: GroceryOfferS
         const miss = menu.reduce((n,d) => n + d.miss, 0);
         const waste = b.lines.reduce((sum,p) => sum + p.remaining / p.size, 0);
         const meetsTargets = !missing && !miss && !excess;
-        const score = missing * 1e7 + miss * 1000 + excess * 100 + (b.withTravel ?? 0) +
+        const score = missing * 1e7 + miss * 1000 + excess * 100 + (b.withTravel ?? 0) * (targets.economy ? 2 : 1) +
             minutes * (targets.batch ? .65 : .2) + waste * 3 - meals.filter(m => m.recipeId).length * 15;
         if (!best || (meetsTargets && !best.meetsTargets) || (meetsTargets === best.meetsTargets && score < best.score))
             best = { meals, menu, strategies, portions, sessions, minutes, score, meetsTargets,

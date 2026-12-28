@@ -1,7 +1,15 @@
-param([switch]$Serve)
+param([switch]$Serve, [switch]$Automation, [switch]$Net10)
 $ErrorActionPreference = 'Stop'
 $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
-dotnet build $PSScriptRoot -c Release -p:NuGetAudit=false -v:q
+if ($Automation) {
+    $frontend = (Resolve-Path "$PSScriptRoot/../../RecipeHub").Path
+    npm --prefix $frontend run build-assistant
+    if ($LASTEXITCODE) { throw 'Worker build failed' }
+    $env:FIXTURE_NODE = (Get-Command node).Source
+    $env:FIXTURE_WORKER = (Resolve-Path "$PSScriptRoot/../../.build/assistant/assistant/worker.js").Path
+}
+$target = if ($Net10) { 'net10.0' } else { 'net8.0' }
+dotnet build $PSScriptRoot -c Release "-p:PilotNet10=$($Net10.IsPresent)" -p:NuGetAudit=false -v:q
 if ($LASTEXITCODE) { throw 'Fixture build failed' }
 $env:SHOP_SQL = Join-Path (New-Item -ItemType Directory -Force "$PSScriptRoot/../../artifacts") "upgrade.sql"
 $env:MYSQL_PASSWORD = [guid]::NewGuid().ToString('N')
@@ -15,10 +23,12 @@ try {
         if (!$LASTEXITCODE) { break }
         Start-Sleep 1
     }
+    if ($LASTEXITCODE) { throw 'The disposable MySQL instance did not become ready' }
     $options = if ($Serve) { '--serve' }
-    $stop = Join-Path $PSScriptRoot 'bin/Release/net8.0/stop.fixture'
+    $stop = Join-Path $PSScriptRoot "bin/Release/$target/stop.fixture"
     if (Test-Path -LiteralPath $stop) { Remove-Item -LiteralPath $stop }
-    dotnet "$PSScriptRoot/bin/Release/net8.0/RecipeHub.GroceryChecks.dll" $options
+    if ($Automation) { $options = @('--automation') + @($options | Where-Object { $_ }) }
+    dotnet "$PSScriptRoot/bin/Release/$target/RecipeHub.GroceryChecks.dll" $options
     if ($LASTEXITCODE) { throw 'MySQL/API checks failed' }
     if (!$Serve) {
         $rehearsal = @'

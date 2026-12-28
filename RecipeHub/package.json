@@ -6,6 +6,7 @@
         "start": "ng serve",
         "build": "ng build --watch --deploy-url /recipehub/ --base-href /recipehub/ --configuration=development",
         "build-prod": "ng build --configuration production",
+        "build-assistant": "tsc -p assistant/tsconfig.json && node assistant/bundle.cjs",
         "watch": "ng build --watch --configuration development",
         "test": "ng test",
         "iv": "powershell -ExecutionPolicy Bypass -File ./increment-version.ps1",
