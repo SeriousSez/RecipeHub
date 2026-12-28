@@ -62,6 +62,9 @@ internal static class CollectionChecks
         var eggs = Dish("Soft eggs on rye", kai, "1482049016688");
         var pizza = Dish("Rosemary pizza", anna, "1513104890138");
         var toast = Dish("Sourdough with garlic butter", kai, "1476224203421");
+        pasta.Categories.Add("Pasta");
+        salad.Categories.Add("Salads");
+        pizza.Categories.Add("Baking");
         var gone = Dish("Withdrawn dish", kai, "1473093295043");
         await db.SaveChangesAsync();
         db.RecipeTranslations.Add(new RecipeTranslation { RecipeId = soup.Id, Language = "Danish", SourceLastUpdated = soup.LastUpdated,

@@ -19,8 +19,8 @@ public record StudioImage(string Photo);
 [ApiController, Route("sites")]
 [Authorize(AuthenticationSchemes = "Bearer")]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
-[RequestSizeLimit(262144)]
-public sealed class SitesController(RecipeHubContext db, SiteReader reader) : ControllerBase
+[RequestSizeLimit(786432)]
+public sealed partial class SitesController(RecipeHubContext db, SiteReader reader) : ControllerBase
 {
     private string Owner => User.AccountId();
     private IQueryable<ProfilePhoto> Photos => db.ProfilePhotos.Where(p => p.OwnerId == Owner);
@@ -34,16 +34,25 @@ public sealed class SitesController(RecipeHubContext db, SiteReader reader) : Co
         var document = site == null ? await reader.Initial(user, language == "Danish") : SiteDocument.Read(site.Draft);
         var visible = !await db.PublicProfiles.AnyAsync(p => p.UserId == Owner && !p.IsPublic);
         return Ok(new { owner = user.UserName, version = site?.Version ?? Guid.Empty, document, visible,
-            publishedVersion = site?.PublishedVersion, previousVersion = site?.PreviousVersion,
+            history = site.History(), publishedVersion = site?.PublishedVersion, previousVersion = site?.PreviousVersion,
             published = site?.Published != null, previous = site?.Previous != null });
     }
 
     [HttpPost("preview")]
-    public async Task<IActionResult> Preview(SiteDocument document, string language = "English")
+    public async Task<IActionResult> Preview(SiteDocument document, string language = "English", Guid? pageId = null)
     {
         if (!await Valid(document, false)) return BadRequest(new { code = "invalid" });
+        if (pageId.HasValue && !document.AllPages().Any(p => p.Id == pageId)) return NotFound();
         var name = await db.Users.Where(u => u.Id == Owner).Select(u => u.UserName).SingleAsync();
-        return Ok(await reader.Resolve(Owner, name, document, language));
+        return Ok(await reader.Resolve(Owner, name, document, language, pageId, true));
+    }
+
+    [HttpGet("history/{id:guid}")]
+    public async Task<IActionResult> Revision(Guid id)
+    {
+        var site = await Mine.AsNoTracking().SingleOrDefaultAsync();
+        var json = site.Revision(id.ToString());
+        return json == null ? NotFound() : Ok(SiteDocument.Read(json));
     }
 
     [HttpPut("draft")]
@@ -70,7 +79,7 @@ public sealed class SitesController(RecipeHubContext db, SiteReader reader) : Co
         var document = input.Document;
         if (restore != null)
         {
-            var json = restore switch { "published" => site?.Published, "previous" => site?.Previous, _ => null };
+            var json = site.Revision(restore);
             if (json == null) return NotFound();
             document = SiteDocument.Read(json);
         }
@@ -82,14 +91,8 @@ public sealed class SitesController(RecipeHubContext db, SiteReader reader) : Co
         }
         site.Version = Guid.NewGuid();
         site.Draft = document.Write();
-        if (publish && site.Published != site.Draft)
-        {
-            site.PreviousVersion = site.PublishedVersion;
-            site.PublishedVersion = Guid.NewGuid();
-            site.Previous = site.Published;
-            site.Published = site.Draft;
-        }
-        return Ok(new { site.Version, site.PublishedVersion, site.PreviousVersion, document, published = site.Published != null, previous = site.Previous != null });
+        if (publish) site.Publish(document);
+        return Ok(new { history = site.History(), site.Version, site.PublishedVersion, site.PreviousVersion, document, published = site.Published != null, previous = site.Previous != null });
     });
 
     [HttpPost("photos"), RequestSizeLimit(4_300_000)]
@@ -99,17 +102,7 @@ public sealed class SitesController(RecipeHubContext db, SiteReader reader) : Co
             return Task.FromResult<IActionResult>(BadRequest(new { code = "image" }));
         return Write(async () =>
         {
-            var site = await Mine.AsNoTracking().SingleOrDefaultAsync();
-            var retained = new[] { site?.Draft, site?.Published, site?.Previous }.Where(s => s != null)
-                .SelectMany(s => SiteDocument.Read(s).Photos()).ToHashSet();
-            // Keep recently removed photos for undo, including uploads before the first autosave.
-            var rows = await Photos.AsNoTracking().Select(p => new { p.Id, p.CreatedUtc, Bytes = p.Jpeg.Length }).ToListAsync();
-            var cutoff = DateTime.UtcNow.AddDays(-1);
-            foreach (var old in rows.Where(p => p.CreatedUtc < cutoff && !retained.Contains(p.Id)).ToList())
-            {
-                db.ProfilePhotos.Remove(new ProfilePhoto { Id = old.Id, OwnerId = Owner });
-                rows.Remove(old);
-            }
+            var rows = await Photos.AsNoTracking().Select(p => new { Bytes = p.Jpeg.Length }).ToListAsync();
             if (rows.Count >= 128 || rows.Sum(r => (long)r.Bytes) + jpeg.Length > 64L * 1024 * 1024)
                 return BadRequest(new { code = "limit" });
             var photo = new ProfilePhoto { Id = Guid.NewGuid(), OwnerId = Owner, Jpeg = jpeg, CreatedUtc = DateTime.UtcNow };
@@ -123,15 +116,17 @@ public sealed class SitesController(RecipeHubContext db, SiteReader reader) : Co
         Jpeg(await Photos.Where(p => p.Id == id).Select(p => p.Jpeg).SingleOrDefaultAsync());
 
     [AllowAnonymous, HttpGet("public/{username}")]
-    public async Task<IActionResult> Published(string username, string language = "English")
+    public async Task<IActionResult> Published(string username, string language = "English", string slug = "")
     {
         var owner = await reader.Visible(username).Select(u => new { u.Id, u.UserName,
-            Json = db.ProfileSites.Where(s => s.OwnerId == u.Id).Select(s => s.Published).FirstOrDefault() }).SingleOrDefaultAsync();
+            Site = db.ProfileSites.Where(s => s.OwnerId == u.Id).Select(s => new { s.Published, s.Redirects }).FirstOrDefault() }).SingleOrDefaultAsync();
         if (owner == null) return NotFound();
-        if (owner.Json == null) return NoContent();
-        var document = SiteDocument.Read(owner.Json);
+        if (owner.Site?.Published == null) return string.IsNullOrEmpty(slug) ? NoContent() : NotFound();
+        var document = SiteDocument.Read(owner.Site.Published);
         if (!document.Valid(true)) return NotFound();
-        return Ok(await reader.Resolve(owner.Id, owner.UserName, document, language));
+        var page = SiteHistory.Find(document, slug, owner.Site.Redirects);
+        if (page == null) return NotFound();
+        return Ok(await reader.Resolve(owner.Id, owner.UserName, document, language, page.Id));
     }
 
     [AllowAnonymous, HttpGet("public/{username}/photos/{id:guid}")]
@@ -140,7 +135,7 @@ public sealed class SitesController(RecipeHubContext db, SiteReader reader) : Co
         var users = reader.Visible(username);
         var sites = db.ProfileSites.Where(s => users.Any(u => u.Id == s.OwnerId));
         var site = await sites.Select(s => new { s.OwnerId, s.PublishedVersion, s.Published }).SingleOrDefaultAsync();
-        if (site?.Published == null || !SiteDocument.Read(site.Published).Blocks.Any(b => !b.Hidden && b.PhotoId == id))
+        if (site?.Published == null || !SiteDocument.Read(site.Published).Photos(true).Contains(id))
             return NotFound();
         return Jpeg(await db.ProfilePhotos.Where(p => p.Id == id && p.OwnerId == site.OwnerId &&
             sites.Any(s => s.OwnerId == p.OwnerId && s.PublishedVersion == site.PublishedVersion)).Select(p => p.Jpeg).SingleOrDefaultAsync());

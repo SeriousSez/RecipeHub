@@ -113,6 +113,113 @@ internal static class ProfileChecks
         var current = await Json(await a.PostAsJsonAsync("/sites/restore/published?version=" + restored.GetProperty("version"), new {}));
         Check(current.ToString().Contains("Second edition"), "last publication recoverable");
 
+        var copy = doc.Blocks[0] with { Id = Guid.NewGuid(), Heading = "Second page" };
+        var home = new WebPage(Guid.NewGuid(), "Home", "home", doc.Blocks, true);
+        var gallery = new SiteBlock(Guid.NewGuid(), "gallery", Layout:"masonry",
+            Images:new[] {new GalleryPhoto(photoId, "Lunch", "For two", 20, 70, "square")});
+        var recipes = new WebPage(Guid.NewGuid(), "Recipes", "recipes", new[] { copy, gallery,
+            new SiteBlock(Guid.NewGuid(), "search"), new SiteBlock(Guid.NewGuid(), "categories"),
+            new SiteBlock(Guid.NewGuid(), "recipes", Layout:"carousel", Source:"latest"),
+            new SiteBlock(Guid.NewGuid(), "books", Layout:"carousel", Source:"shelf"),
+            new SiteBlock(Guid.NewGuid(), "video", Video:"https://youtu.be/abcd1234_Z-") }, true,
+            Description:"New & simple", ShareId:photoId);
+        var secret = new WebPage(Guid.NewGuid(), "My notebook", "notes", new[] { hiddenPhoto });
+        var group = new MenuItem(Guid.NewGuid(), "group", "Browse");
+        var nav = new[] { group, new MenuItem(Guid.NewGuid(), "page", "Notebook", secret.Id),
+            new MenuItem(Guid.NewGuid(), "page", "Dishes", recipes.Id, copy.Id, ParentId:group.Id),
+            new MenuItem(Guid.NewGuid(), "book", "My book", BookId:book, ParentId:group.Id),
+            new MenuItem(Guid.NewGuid(), "external", "Hidden link", Url:"https://example.org", Hidden:true) };
+        var multi = new SiteDocument(2, "All seasons", doc.Style, Array.Empty<SiteBlock>(), new[] { home, recipes, secret },
+            home.Id, nav, new SiteSettings(photoId,"right",true,"stacked","Made in Copenhagen"));
+        version = current.GetProperty("version").GetGuid();
+        async Task<JsonElement> Write(SiteDocument d, bool live = true)
+        {
+            var input = new StudioEdit(version, d);
+            var result = await Json(live ? await a.PostAsJsonAsync(publish,input) : await a.PutAsJsonAsync(draft,input));
+            version = result.GetProperty("version").GetGuid();
+            return result;
+        }
+        async Task<bool> Invalid(SiteDocument d) => await Is(a.PostAsJsonAsync(publish,new StudioEdit(version,d)),400);
+        foreach (var slug in new[] {"collections","recipes","api","Photos","x/x","../admin","a%20b","a--b"})
+            if (!await Invalid(multi with { Pages = new[] { home with { Slug = slug }, recipes, secret } })) throw new Exception(slug);
+        Check(await Invalid(multi with { HomeId = secret.Id }) &&
+            await Invalid(multi with { Pages = new[] {home,recipes,secret with { Blocks = new[] { copy } }} }),
+            "reserved and duplicate slugs, duplicate section IDs and draft homepage denied");
+        Check(await Invalid(multi with { Navigation = new[] { nav[4] with { Url="javascript:alert(1)" } } }) &&
+            await Invalid(multi with { Navigation = new[] { nav[4] with { Url="https://evil@example.org" } } }) &&
+            await Invalid(multi with { Navigation = new[] { group with { ParentId = group.Id } } }) &&
+            await Invalid(multi with { Pages = new[] {home, recipes, secret with { Blocks = new[] {
+                new SiteBlock(Guid.NewGuid(),"video",Video:"https://vimeo.com.evil.example/1234567") } }} }),
+            "unsafe navigation, recursive dropdown and spoofed video provider refused even in hidden content");
+        await Write(multi,false);
+        const string sub = page + "?slug=recipes", sitemap = "/sites/sitemap.xml", share = "/sites/share/anna?slug=recipes";
+        Check(await Is(guest.GetAsync(sub),404) && await Is(guest.GetAsync(share),404) &&
+            !(await guest.GetStringAsync(page)).Contains("All seasons"), "atomic multi-page draft, sharing and navigation isolation");
+        var first = await Write(multi);
+        var revision = first.GetProperty("publishedVersion").GetGuid();
+        var resolved = await Json(await guest.GetAsync(sub));
+        var drop = resolved.GetProperty("menu")[0].GetProperty("children");
+        Check(drop[0].GetProperty("url").GetString().EndsWith("recipes#section-"+copy.Id) &&
+            drop[1].GetProperty("url").GetString().EndsWith("/collections/at-my-table") &&
+            resolved.GetProperty("document").GetProperty("settings").GetProperty("sticky").GetBoolean() &&
+            !resolved.ToString().Contains("Notebook") && !resolved.ToString().Contains("Hidden link") &&
+            await Is(guest.GetAsync(page+"?slug=notes"),404), "ordered dropdown, page sections, shared settings, draft and hidden item removal");
+        Check((await guest.GetStringAsync(share)).Contains("New &amp; simple") &&
+            (await guest.GetStringAsync(sitemap)).Contains("/@anna/recipes") &&
+            !(await guest.GetStringAsync(sitemap)).Contains("notes") && await Is(guest.GetAsync("/sites/share/anna?slug=notes"),404),
+            "encoded server metadata and visible sitemap entries only");
+        await profile(false);
+        Check(await Is(guest.GetAsync(sub),404) && await Is(guest.GetAsync(share),404) &&
+            !(await guest.GetStringAsync(sitemap)).Contains("anna"), "profile revokes subpages, shares and sitemap");
+        await profile(true);
+        await update("unlisted");
+        Check(!(await guest.GetStringAsync(sub)).Contains("My book"), "navigation rechecks collection visibility");
+        await update("public");
+        const string access = "/recipe/visibility/";
+        var url = access + soup;
+        var favorite = new { userName="anna", recipe=new { title="Roast squash soup", creator="kai" } };
+        const string saved = "/favorite/get?username=anna";
+        Check(await Is(a.PostAsJsonAsync("/favorite/recipe",favorite),200) &&
+            (await a.GetStringAsync(saved)).Contains("Roast squash soup"), "favorite projection primed before withdrawal");
+        Check(await Is(guest.GetAsync(access),401) && await Is(a.PutAsJsonAsync(url,false),404) &&
+            await Is(b.PutAsJsonAsync(url,false),200) && await Is(a.GetAsync(url),404) &&
+            (await b.GetStringAsync(url)).Contains("Roast squash soup") && (await b.GetStringAsync(access)).Contains("false") &&
+            await Is(guest.GetAsync("/recipe/getbyid/"+soup),404) && !(await guest.GetStringAsync(page)).Contains("Roast squash soup") &&
+            !(await guest.GetStringAsync("/recipe/getall")).Contains("Roast squash soup") &&
+            !(await a.GetStringAsync(saved)).Contains("Roast squash soup") &&
+            await db.PlannedRecipes.IgnoreQueryFilters().AnyAsync(p => p.RecipeId == soup && p.Servings == 3),
+            "owner private reading, anonymous and cross-owner denial, cached and live withdrawal, plan history retained");
+        Check(await Is(b.PutAsJsonAsync(url,true),200) && await db.PlannedRecipes.AnyAsync(p => p.RecipeId == soup) &&
+            (await a.GetStringAsync(saved)).Contains("Roast squash soup") &&
+            (await guest.GetStringAsync(page)).Contains("Roast squash soup"), "republishing restores prior memberships and plans");
+        var renamed = recipes with { Slug="menu", NoIndex=true };
+        await Write(multi with { Pages = new[] {renamed,home,secret} });
+        Check((await Json(await guest.GetAsync(sub))).GetProperty("page").GetProperty("slug").GetString() == "menu" &&
+            (await guest.GetStringAsync(share)).Contains("noindex") && !(await guest.GetStringAsync(sitemap)).Contains("/menu"),
+            "page order and rename retain ID, alias resolves canonical name and honors noindex");
+        await Write(multi with { HomeId = recipes.Id, Pages = new[] {renamed,home,secret} });
+        Check((await guest.GetStringAsync(page)).Contains("Second page") && await Is(guest.GetAsync(page+"?slug=home"),200),
+            "homepage reassignment");
+        var slim = multi with { Settings = new(), Pages = new[]{home with { Blocks = new[] { block }}}, Navigation = Array.Empty<MenuItem>() };
+        var result = await Write(slim);
+        Check(await Is(guest.GetAsync(sub),404) && await Is(guest.GetAsync(publicPhoto),404), "deletion revokes aliases and public media");
+        var asset = photos+"/"+photoId;
+        Check(await Is(a.DeleteAsync(asset),409) && await Is(b.DeleteAsync(asset),404) &&
+            await Is(b.PutAsJsonAsync(asset,new PhotoDetails("x","y")),404) &&
+            await Is(a.PutAsJsonAsync(asset,new PhotoDetails("Lunch","On the table")),200) &&
+            (await a.GetStringAsync(photos)).Contains("On the table") && !(await b.GetStringAsync(photos)).Contains(photoId.ToString()),
+            "reused asset protected by older revisions, metadata and usage scoped to owner");
+        Check(await Is(b.GetAsync("/sites/history/"+revision),404) &&
+            (await a.GetStringAsync("/sites/history/"+revision)).Contains("My notebook"), "owner revision preview");
+        var recovered = await Json(await a.PostAsJsonAsync("/sites/restore/"+revision+"?version="+version,new {}));
+        version = recovered.GetProperty("version").GetGuid();
+        Check(recovered.ToString().Contains("Second page") && await Is(guest.GetAsync(sub),404) &&
+            await Is(a.DeleteAsync(asset),409), "restore by stable revision into draft only");
+        for (int n=0;n<10;n++) result = await Write(slim with {Title="Season "+n});
+        Check(result.GetProperty("history").GetArrayLength()==10 && result.GetProperty("history")[9].GetProperty("utc").GetDateTime().Year>2020 &&
+            await Is(a.GetAsync("/sites/history/"+revision),404) && await Is(a.DeleteAsync(asset),200) &&
+            await Is(a.GetAsync(asset),404), "bounded timestamped history and deletion after last retained reference expires");
+
         // Reset only the disposable site's demo state so the UI exercise starts with the legacy page.
         db.ProfileSites.RemoveRange(await db.ProfileSites.ToListAsync());
         db.ProfilePhotos.RemoveRange(await db.ProfilePhotos.ToListAsync());

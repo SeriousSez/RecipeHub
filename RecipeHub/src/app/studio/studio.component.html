@@ -2,7 +2,7 @@
   <a routerLink="/account/profile" class="back" [attr.aria-label]="'studio.back' | translate">←</a>
   <strong>{{ 'studio.name' | translate }}</strong>
   @if (meta) {
-    <div class="history">
+    <div class="history" [attr.inert]="edition||recoverable?'':null">
       <button (click)="undo()" [disabled]="!history.past.length" [attr.aria-label]="'studio.undo' | translate" [title]="'studio.undo' | translate">↶</button>
       <button (click)="redo()" [disabled]="!history.future.length" [attr.aria-label]="'studio.redo' | translate" [title]="'studio.redo' | translate">↷</button>
     </div>
@@ -12,8 +12,12 @@
     </div>
     <span role="status" [class.dirty]="dirty">{{ ('studio.' + (saving ? 'saving' : uploading ? 'uploading' : status)) | translate }}</span>
     <button class="preview" (click)="togglePreview()"><i class="fas fa-eye" aria-hidden="true"></i> {{ (preview ? 'studio.edit' : 'studio.preview') | translate }}</button>
-    <button class="save" [disabled]="saving || uploading || conflict" (click)="save()">{{ 'studio.save' | translate }}</button>
+    @if (edition) {
+      <button class="publish" [disabled]="saving||conflict" (click)="save(false,editionId)">{{'studio.restoreDraft'|translate}}</button>
+    } @else {
+    <button class="save" [disabled]="saving || uploading || conflict || !!recoverable" (click)="save()">{{ 'studio.save' | translate }}</button>
     <button class="publish" [disabled]="saving || uploading || conflict" (click)="save(true)">{{ 'studio.publish' | translate }} ↗</button>
+    }
   }
 </header>
 @if (error || previewError) {
@@ -25,15 +29,38 @@
   </div>
 }
 @if (meta) {
+@if (recoverable; as local) {
+  <div class="warning" role="alert">
+    {{(local.value.version===meta.version?'studio.recoverHint':'studio.recoverStale')|translate}} {{local.value.saved|date:'medium'}}
+    <button data-recover (click)="recover(true)">{{'studio.recover'|translate}}</button>
+    <button data-discard (click)="recover(false)">{{'studio.discard'|translate}}</button>
+  </div>
+}
+@if (localError) { <div class="warning">{{'studio.localError'|translate}}</div> }
+@if (edition) { <div class="warning">{{'studio.review'|translate}}</div> }
+@if (preview) {
+  <div class="pagebar"><select [attr.aria-label]="'studio.page'|translate" [ngModel]="current.id" (ngModelChange)="choose($event)">
+    @for(p of showing.pages;track p.id){ <option [value]="p.id">{{p.title}}</option> }
+  </select></div>
+}
 @if (!meta.visible) { <a routerLink="/account/profile" class="warning">{{ 'studio.hiddenProfile' | translate }}</a> }
 @if (!preview) {
+  <div class="pagebar" [attr.inert]="recoverable?'':null">
+    <button class="openPages" (click)="pagesDialog.showModal()">{{'studio.pagesNav'|translate}} ↗</button>
+    <select [attr.aria-label]="'studio.page'|translate" [ngModel]="current.id" (ngModelChange)="choose($event)">
+      @for(p of site.pages;track p.id){ <option [value]="p.id">{{p.title}} {{p.id===site.homeId?'⌂':p.published?'':'· '+('studio.private'|translate)}}</option> }
+    </select>
+    <a class="manage" routerLink="/visibility">{{'studio.visibility'|translate}}</a>
+    <button class="openMedia" (click)="openMedia(mediaDialog)">{{'studio.media'|translate}}</button>
+    @if(meta.published){ <button class="openHistory" (click)="revisions.showModal()">{{'studio.history'|translate}}</button> }
+  </div>
   <nav class="tabs">
     @for (key of ['sections','properties','design','templates']; track key) {
       <button (click)="panel=$any(key)" [attr.aria-pressed]="panel===key">{{ 'studio.'+key | translate }}</button>
     }
   </nav>
 }
-<div class="work" [class.focused]="preview">
+<div class="work" [attr.inert]="recoverable?'':null" [class.focused]="preview">
   @if (!preview) {
     <aside class="left" [class.show]="panel==='sections' || panel==='templates'">
       <div class="switches">
@@ -74,8 +101,12 @@
           @for (kind of kinds; track kind) {
             <button (click)="add(kind)" [attr.data-add]="kind"><i [class]="'fas fa-'+icons[kind]" aria-hidden="true"></i>{{ 'studio.'+kind | translate }}</button>
           }
+          @for(type of ['recipes','books'];track type){
+            <button (click)="carousel($any(type))" [attr.data-add]="type+'Carousel'"><i class="fas fa-chevron-circle-right" aria-hidden="true"></i>{{'studio.'+type+'Carousel'|translate}}</button>
+          }
         </div>
         @if (meta.published) {
+          <button class="compactHistory" (click)="revisions.showModal()">{{'studio.history'|translate}} →</button>
           <h3>{{ 'studio.history' | translate }}</h3>
           <button class="restore" [disabled]="saving || uploading || conflict" (click)="save(false,'published')">{{ 'studio.restore' | translate }}</button>
           @if (meta.previous) { <button class="restore" [disabled]="saving || uploading || conflict" (click)="save(false,'previous')">{{ 'studio.previous' | translate }}</button> }
@@ -87,7 +118,7 @@
   <div class="desk">
     <div class="canvas" [class.phone]="mobile" [class.desktop]="!mobile">
       <app-site-page [page]="preview ? view.document : page" [view]="view" [editing]="!preview" [privatePreview]="true"
-        [selected]="selected" [photos]="photos" (selectBlock)="select($event)" (revise)="patch($event.patch,$event.id)" />
+        [selected]="selected" [photos]="photos" (navigate)="choose($event.pageId||showing.homeId,$event.sectionId)" (selectBlock)="select($event)" (revise)="patch($event.patch,$event.id)" />
     </div>
   </div>
   @if (!preview) {
@@ -98,11 +129,33 @@
       </div>
       @if (panel==='design') {
         <label>{{ 'studio.siteTitle' | translate }}<input maxlength="100" [ngModel]="page.title" (ngModelChange)="setTitle($event)" /></label>
+        <details class="fold"><summary>{{'studio.identity'|translate}}</summary>
+          <button class="restore" (click)="openMedia(mediaDialog,'logo')">{{'studio.logo'|translate}} ＋</button>
+          @if(settings.logoId){<button class="remove" (click)="shared({logoId:undefined})">{{'studio.clear'|translate}}</button>}
+          <label>{{'studio.alignNav'|translate}}<select [ngModel]="settings.align" (ngModelChange)="shared({align:$event})">
+            @for(o of ['left','center','right'];track o){<option [value]="o">{{'studio.'+o|translate}}</option>}
+          </select></label>
+          <label><input type="checkbox" [ngModel]="settings.sticky" (ngModelChange)="shared({sticky:$event})"> {{'studio.sticky'|translate}}</label>
+          <label>{{'studio.footer'|translate}}<select [ngModel]="settings.footer" (ngModelChange)="shared({footer:$event})">
+            @for(o of ['inline','stacked','minimal'];track o){<option [value]="o">{{'studio.'+o|translate}}</option>}
+          </select></label>
+          <label>{{'studio.footerText'|translate}}<textarea maxlength="500" [ngModel]="settings.footerText" (ngModelChange)="shared({footerText:$event})"></textarea></label>
+          @for(link of settings.social; track $index;let i=$index){
+            <label>{{'studio.label'|translate}}<input maxlength="60" [ngModel]="link.label" (ngModelChange)="social(i,'label',$event)"></label>
+            <label>HTTPS<input maxlength="500" [ngModel]="link.url" (ngModelChange)="social(i,'url',$event)"></label>
+            <button class="remove" (click)="clearSocial(i)">{{'books.remove'|translate}}</button>
+          }
+          @if((settings.social.length)<6){<button class="restore" (click)="addSocial()">＋ {{'studio.social'|translate}}</button>}
+        </details>
         <h3>{{ 'studio.colors' | translate }}</h3>
         @for (key of colors; track key) {
           <label class="color">{{ 'studio.'+key | translate }} <small>{{ page.style[key] }}</small>
             <input type="color" [attr.data-control]="key" [ngModel]="page.style[key]" (ngModelChange)="style(key,$event)" />
           </label>
+        }
+        @for (color of [page.style.ink,page.style.accent];track $index){
+          @let ratio=contrast(color,page.style.background);
+          <p [class.low]="ratio<4.5">{{($index?'studio.accent':'studio.ink')|translate}} · {{ratio.toFixed(2)}} ∶ 1 {{(ratio<4.5?'studio.contrast':'studio.good')|translate}}</p>
         }
         @for (key of controls; track key) {
           @if (key==='headingFont') { <h3>{{ 'studio.type' | translate }}</h3> }
@@ -119,7 +172,7 @@
           <button class="remove" (click)="remove()" [title]="'books.remove' | translate" [attr.aria-label]="'books.remove' | translate">×</button>
         </div>
         @if (b.hidden) { <button class="restore" (click)="patch({hidden:false})">{{ 'studio.show' | translate }}</button> }
-        @if (['hero','about','image'].includes(b.kind)) {
+        @if (['hero','about','image','split'].includes(b.kind)) {
           <label>{{ (b.kind==='hero' ? 'books.cover':'studio.photo') | translate }}
             <span class="upload">
               @if (b.photoId && photos[b.photoId]) { <img [src]="photos[b.photoId]" alt=""> }
@@ -127,12 +180,13 @@
               <input type="file" [disabled]="uploading" accept="image/jpeg,image/png" (change)="upload($any($event.target),b.id)">
             </span>
           </label>
+          <button class="restore" (click)="openMedia(mediaDialog,'block')">{{'studio.choosePhoto'|translate}} →</button>
           @if (b.photoId) {
             <button class="remove" (click)="patch({photoId:undefined})">{{ 'studio.clear' | translate }}</button>
             <label>{{ 'studio.alt' | translate }}<input maxlength="240" [ngModel]="b.alt" (ngModelChange)="patch({alt:$event})"></label>
           }
         }
-        @if (['hero','recipes','books','text','about'].includes(b.kind)) {
+        @if (!['image','divider','featured'].includes(b.kind)) {
           <label>{{ (b.kind==='about' ? 'studio.displayName' : 'studio.heading') | translate }}
             <input maxlength="140" [ngModel]="b.heading" (ngModelChange)="patch({heading:$event})" data-field="heading"></label>
         }
@@ -146,12 +200,36 @@
         @if (b.kind==='about') {
           <label>{{ 'studio.interests' | translate }}<input maxlength="300" [ngModel]="b.interests" (ngModelChange)="patch({interests:$event})"></label>
         }
+        @if (b.kind==='video') {
+          <label>{{'studio.videoLink'|translate}}<input type="url" maxlength="90" [ngModel]="b.video" (ngModelChange)="patch({video:$event})"></label>
+          <p>{{'studio.videoHint'|translate}}</p>
+        }
+        @if (b.kind==='gallery') {
+          @for(im of b.images;track $index;let i=$index){
+            <details class="fold">
+              <summary><img class="mini" [src]="photos[im.photoId]" alt=""> {{im.caption || im.alt || ('studio.photo'|translate)+' '+(i+1)}}</summary>
+              <label>{{'studio.alt'|translate}}<input maxlength="240" [ngModel]="im.alt" (ngModelChange)="gallery(i,{alt:$event})"></label>
+              <label>{{'studio.caption'|translate}}<input maxlength="500" [ngModel]="im.caption" (ngModelChange)="gallery(i,{caption:$event})"></label>
+              <label>{{'studio.crop'|translate}}<select [ngModel]="im.crop" (ngModelChange)="gallery(i,{crop:$event})">@for(o of crops;track o){<option [value]="o">{{'studio.'+o|translate}}</option>}</select></label>
+              <label>{{'studio.focus'|translate}} X<input type="range" min="0" max="100" [ngModel]="im.x" (ngModelChange)="gallery(i,{x:$event})"></label>
+              <label>{{'studio.focus'|translate}} Y<input type="range" min="0" max="100" [ngModel]="im.y" (ngModelChange)="gallery(i,{y:$event})"></label>
+              <button [attr.aria-label]="'books.up'|translate" (click)="gallery(i,undefined,-1)">↑</button>
+              <button [attr.aria-label]="'books.down'|translate" (click)="gallery(i,undefined,1)">↓</button>
+              <button class="remove" (click)="gallery(i)">{{'books.remove'|translate}}</button>
+            </details>
+          }
+          <button class="restore" [disabled]="(b.images?.length||0)>=24" (click)="openMedia(mediaDialog,'gallery')">＋ {{'studio.choosePhoto'|translate}}</button>
+        }
         @if (b.kind==='text') {
           <p>{{ 'studio.format' | translate }}</p>
+        }
+        @if (b.kind!=='divider') {
           <label class="color">{{ 'studio.background' | translate }}
             <input type="color" [ngModel]="b.background || page.style.background" (ngModelChange)="patch({background:$event})">
           </label>
-          @if (b.background) { <button (click)="patch({background:''})">{{ 'books.remove' | translate }}</button> }
+          @if (b.background) {
+            @let r=contrast(page.style.ink,b.background);
+            <p [class.low]="r<4.5">{{r.toFixed(2)}} ∶ 1 {{(r<4.5?'studio.contrast':'studio.good')|translate}}</p> <button (click)="patch({background:''})">{{ 'books.remove' | translate }}</button> }
         }
         @if (layouts[b.kind]; as choices) {
           <label>{{ 'studio.layout' | translate }}
@@ -169,10 +247,19 @@
         }
         @if (['image','hero','about','featured'].includes(b.kind)) {
           <label>{{ 'studio.position' | translate }}
-            <select [ngModel]="b.position" (ngModelChange)="patch({position:$event})">
+            <select [ngModel]="b.position" (ngModelChange)="patch({position:$event,x:undefined,y:undefined})">
               @for (o of ['top','center','bottom','left','right']; track o) { <option [value]="o">{{ 'studio.'+o | translate }}</option> }
             </select>
           </label>
+        }
+        @if (b.photoId) {
+          <details class="fold"><summary>{{'studio.crop'|translate}}</summary>
+            <label>{{'studio.crop'|translate}}<select [ngModel]="b.crop||'auto'" (ngModelChange)="patch({crop:$event})">
+              @for(o of crops;track o){<option [value]="o">{{'studio.'+o|translate}}</option>}
+            </select></label>
+            <label>{{'studio.focus'|translate}} X<input type="range" min="0" max="100" [ngModel]="b.x??50" (ngModelChange)="patch({x:$event})"></label>
+            <label>{{'studio.focus'|translate}} Y<input type="range" min="0" max="100" [ngModel]="b.y??50" (ngModelChange)="patch({y:$event})"></label>
+          </details>
         }
         @if (b.kind==='image'||b.kind==='divider') {
           <label>{{ 'studio.size' | translate }}
@@ -181,7 +268,7 @@
             </select>
           </label>
         }
-        @if (b.kind==='hero'||b.kind==='about') {
+        @if (b.kind==='hero'||b.kind==='about'||b.kind==='social') {
           <h3>{{ 'studio.links' | translate }}</h3>
           @for (link of b.links; track $index; let i=$index) {
             <label>{{ 'studio.label' | translate }}<input maxlength="60" [ngModel]="link.label" (ngModelChange)="editLink(i,'label',$event)"></label>
@@ -243,4 +330,57 @@
     </aside>
   }
 </div>
+<dialog #pagesDialog aria-labelledby="page-workspace">
+  <div class="dialogHead"><strong id="page-workspace">{{'studio.pagesNav'|translate}}</strong><button (click)="pagesDialog.close()">{{'studio.done'|translate}} ✓</button></div>
+  @if(error && pagesDialog.open){<p class="warning">{{'studio.'+error|translate}}</p>}
+  <app-site-pages [site]="site" [active]="active" [books]="books" (changeSite)="changeSite($event)" (choose)="choose($event)" (pickShare)="openMedia(mediaDialog,'share')" />
+</dialog>
+<dialog #revisions aria-labelledby="revision-title">
+  <div class="dialogHead"><strong id="revision-title">{{'studio.history'|translate}}</strong><button (click)="revisions.close()">{{'studio.done'|translate}}</button></div>
+  <div class="editions">
+    @for(r of meta.history;track r.id){
+      <div class="ordered"><span>{{r.utc?(r.utc|date:'medium'):('studio.older'|translate)}} {{$first?' · '+('studio.live'|translate):''}}</span>
+        <button [disabled]="dirty||saving||conflict" (click)="review(r);revisions.close()">{{'studio.preview'|translate}} →</button>
+      </div>
+    }
+  </div>
+</dialog>
+<dialog #mediaDialog (close)="closeMedia()" aria-labelledby="media-title">
+  <div class="dialogHead"><strong id="media-title">{{'studio.media'|translate}}</strong><button (click)="mediaDialog.close()">{{'studio.done'|translate}} ✓</button></div>
+  @if(error && mediaDialog.open){<p class="warning">{{'studio.'+error|translate}}</p>}
+  @if(mediaOpen && media;as lib){
+    <div class="mediaGrid">
+      <div>
+        <p>{{lib.photos.length}} / 128 · {{(lib.bytes/1048576).toFixed(1)}} / {{lib.limit/1048576}} MB</p>
+        <label class="upload"><span>＋ {{'studio.upload'|translate}}</span>
+          <input type="file" [disabled]="uploading" accept="image/jpeg,image/png" (change)="upload($any($event.target),'library')">
+        </label>
+        <label>{{'studio.findPhoto'|translate}}<input type="search" [ngModel]="filter" (ngModelChange)="browse($event)"></label>
+        <div class="thumbs">
+          @for(im of visibleAssets;track im.id){<button [attr.aria-pressed]="im===asset" (click)="asset=im"><img [src]="photos[im.id]" [alt]="im.alt||im.caption||('studio.photo'|translate)+' '+($index+1)" loading="lazy"></button>}
+        </div>
+        @if(assets.length>12){
+          <button [disabled]="!mediaOffset" (click)="browse(filter,mediaOffset-12)">{{'studio.backSlide'|translate}}</button>
+          <button [disabled]="mediaOffset+12>=assets.length" (click)="browse(filter,mediaOffset+12)">{{'studio.nextSlide'|translate}}</button>
+        }
+      </div>
+      @if(asset;as im){
+        <div>
+          <img class="sample" [src]="photos[im.id]" [alt]="im.alt">
+          @if(target){<button class="publish" data-use (click)="useAsset();mediaDialog.close()">{{'studio.use'|translate}} →</button>}
+          <p>{{'studio.usage'|translate}} · {{im.usage.length}} {{'studio.snapshots'|translate}} · {{(im.bytes/1024).toFixed(0)}} KB</p>
+          @if(im.usage.length){<details><summary>{{'studio.usage'|translate}}</summary>
+            @if(im.usage.includes('draft')){<p>{{'studio.private'|translate}}</p>}
+            @if(im.usage.includes('published')){<p>{{'studio.live'|translate}}</p>}
+            @for(r of meta.history;track r.id){@if(im.usage.includes(r.id)){<p>{{r.utc?(r.utc|date:'medium'):('studio.older'|translate)}}</p>}}
+          </details>}
+          <label>{{'studio.alt'|translate}}<input maxlength="240" [(ngModel)]="im.alt"></label>
+          <label>{{'studio.caption'|translate}}<input maxlength="500" [(ngModel)]="im.caption"></label>
+          <button (click)="describe()">{{'studio.saveDetails'|translate}}</button>
+          <button class="remove" [disabled]="used||saving||dirty" (click)="removeAsset()">{{'books.remove'|translate}}</button>
+        </div>
+      }
+    </div>
+  }
+</dialog>
 } @else if (loading) { <p role="status">{{ 'studio.loading' | translate }}</p> }

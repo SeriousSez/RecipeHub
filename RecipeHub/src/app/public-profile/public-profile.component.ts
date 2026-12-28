@@ -6,7 +6,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { catchError, combineLatest, forkJoin, of, startWith, switchMap, map } from 'rxjs';
 import { CollectionService, CollectionSummary } from '../collections/collection.service';
 import { Component, OnInit, DestroyRef, inject } from '@angular/core';
-import { ActivatedRoute } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
 import { PublicProfile } from '../account/models/public-profile.interface';
 import { UserService } from '../shared/services/user.service';
 import { UtilityService } from '../shared/utils/utility.service';
@@ -21,6 +21,8 @@ import { Recipe } from '../recipe/models/recipe.interface';
 export class PublicProfileComponent implements OnInit {
     private api = inject(CollectionService);
     private destroyRef = inject(DestroyRef);
+    private canonical?:HTMLLinkElement;
+    private router=inject(Router);
     private sites = inject(SiteService);
     private title = inject(Title);
     private meta = inject(Meta);
@@ -42,7 +44,7 @@ export class PublicProfileComponent implements OnInit {
                 this.error = '';
                 this.profile = this.website = undefined;
                 const username = params.get('username') ?? '';
-                return this.sites.publicSite(username).pipe(switchMap(website => {
+                return this.sites.publicSite(username,params.get('slug')||'').pipe(switchMap(website => {
                     if (website) return of({ website, legacy: null });
                     return forkJoin({
                         profile: this.userService.getPublicProfile(username),
@@ -53,16 +55,32 @@ export class PublicProfileComponent implements OnInit {
                 if (!result) { this.error = 'books.notFound'; return; }
                 if (result.website) {
                     const { document: page, owner } = result.website;
-                    if (page.schemaVersion !== 1) { this.error = 'books.notFound'; return; }
+                    if (![1,2].includes(page.schemaVersion)) { this.error = 'books.notFound'; return; }
                     this.website = result.website;
-                    this.title.setTitle(page.title + ' · @' + owner);
-                    const description = page.blocks.find(b => b.body)?.body.slice(0,200) || page.title;
+                    const metadata=result.website.page;
+                    const title=metadata?.title||page.title;
+                    const description=metadata?.description.slice(0,300)||title;
+                    const slug=metadata?.slug||'';
+                    const path='@'+encodeURIComponent(owner)+(slug?'/'+slug:'');
+                    const url=new URL(path,document.baseURI).href;
+                    const requested=this.route.snapshot.paramMap.get('slug');
+                    if(requested && requested!==slug){
+                        this.router.navigateByUrl('/'+path+location.hash,{replaceUrl:true});
+                        return;
+                    }
+                    this.title.setTitle(title+' · @'+owner);
+                    this.canonical=document.createElement('link');
+                    this.canonical.rel='canonical';
+                    this.canonical.href=url;
+                    document.head.appendChild(this.canonical);
                     this.meta.addTag({name:'description', content:description});
-                    this.meta.addTag({property:'og:title', content:page.title});
+                    this.meta.addTag({name:'robots',content:metadata?.noIndex?'noindex,nofollow':'index,follow'});
+                    this.meta.addTag({property:'og:title', content:title});
                     this.meta.addTag({property:'og:description', content:description});
-                    const cover = page.blocks.find(b => b.kind === 'hero' && b.photoId);
-                    if (cover) this.meta.addTag({property:'og:image', content:this.sites.url(owner) + '/photos/' + cover.photoId});
-                    this.meta.addTag({property:'og:url', content:new URL('@' + encodeURIComponent(owner),document.baseURI).href});
+                    if (metadata?.shareId) this.meta.addTag({property:'og:image', content:this.sites.url(owner) + '/photos/' + metadata.shareId});
+                    this.meta.addTag({property:'og:url', content:url});
+                    const fragment=this.route.snapshot.fragment;
+                    if(fragment?.startsWith('section-')) setTimeout(()=>document.getElementById(fragment)?.scrollIntoView());
                     return;
                 }
                 this.profile = result.legacy.profile;
@@ -73,6 +91,8 @@ export class PublicProfileComponent implements OnInit {
 
     private resetMetadata() {
         if (!this.website) return;
+        this.canonical?.remove();
+        this.meta.removeTag('name="robots"');
         this.title.setTitle(this.originalTitle);
         this.meta.removeTag('name="description"');
         for (const key of ['title','description','image','url']) this.meta.removeTag('property="og:' + key + '"');

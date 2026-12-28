@@ -54,6 +54,7 @@
                     @if (error) { <span class="account-alert-error">{{ error | translate }}</span> }
                 </div>
             </form>
+            <a class="auth-link" routerLink="/visibility">{{'studio.visibility'|translate}} →</a>
             <app-featured-editor />
             } @else if (error) {
             <div class="account-alert-error" role="alert">{{ error | translate }}</div>

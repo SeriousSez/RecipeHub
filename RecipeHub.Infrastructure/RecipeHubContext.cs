@@ -87,11 +87,15 @@ namespace RecipeHub.Infrastructure
                 b.Property(x => x.Version).IsConcurrencyToken();
                 b.Property(x => x.Draft).IsRequired().HasColumnType("mediumtext");
                 b.Property(x => x.Published).HasColumnType("mediumtext");
+                b.Property(x => x.Archive).HasColumnType("mediumtext");
+                b.Property(x => x.Redirects).HasColumnType("text");
                 b.Property(x => x.Previous).HasColumnType("mediumtext");
             });
             modelBuilder.Entity<ProfilePhoto>(b =>
             {
                 b.HasOne<User>().WithMany().HasForeignKey(x => x.OwnerId).IsRequired();
+                b.Property(x => x.Alt).HasMaxLength(240);
+                b.Property(x => x.Caption).HasMaxLength(500);
                 b.Property(x => x.Jpeg).IsRequired().HasColumnType("mediumblob");
             });
 

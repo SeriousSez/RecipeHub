@@ -2,7 +2,7 @@
 const {run,browserPage,site,api} = require('./collections.cjs');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const out = 'review/profile/';
+const out = process.env.STUDIO_SHOTS || 'review/profile/';
 const bin = 'tests/RecipeHub.GroceryChecks/bin/Release/net10.0/';
 fs.mkdirSync(out,{recursive:true});
 const photo = prefix => '.build/photos/' + fs.readdirSync('.build/photos').find(f=>f.startsWith(prefix));

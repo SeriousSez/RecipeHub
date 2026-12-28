@@ -126,3 +126,41 @@ input[type=color] { padding:1px 3px; height:32px; width:42px; margin:0 }
   .mode { margin:0 }
   [role=status] { font-size:11px }
 }
+.pagebar,.dialogHead {display:flex;align-items:center;gap:12px;border-bottom:1px solid var(--rule);padding:6px 17px}
+.pagebar {background:#f8faf8;font-size:13px}
+.pagebar select {margin:0;width:min(28vw,250px);padding:5px 8px;font-size:13px}
+.openPages,.openMedia,.openHistory,.manage {color:var(--green)}
+.manage {margin-left:auto;text-decoration:none}
+.openHistory {border-left:1px solid var(--rule);border-radius:0}
+input[type=checkbox]{display:inline-block;width:auto;accent-color:var(--green);vertical-align:middle;margin:0 6px 0 0}
+.fold {border-block:1px solid var(--rule);margin:14px 0;padding:10px 0;font-size:13px;overflow-wrap:anywhere}
+summary {cursor:pointer;font-weight:600;color:var(--green)}
+.low {color:#963922}
+.mini {width:52px;height:40px;border-radius:4px;object-fit:cover;vertical-align:middle}
+dialog {width:min(820px,94vw);max-height:88dvh;overflow:auto;overscroll-behavior:contain;color:#20332e;background:#fff;border:0;border-radius:16px;padding:0;box-shadow:0 16px 70px #11251935;margin:auto}
+dialog::backdrop {background:#13291f59;backdrop-filter:blur(3px)}
+.dialogHead {position:sticky;top:0;background:white;z-index:2;justify-content:space-between;padding:18px 24px;border:0}
+.dialogHead strong {font:600 24px/1.1 Georgia,serif;letter-spacing:-.03em}
+.dialogHead button {background:var(--faint);color:var(--green)}
+.mediaGrid {display:grid;grid-template-columns:1.28fr 1fr;padding:0 24px 24px;gap:28px}
+.mediaGrid>div {min-width:0}
+.thumbs {display:grid;grid-template-columns:repeat(3,1fr);gap:7px;max-height:48vh;overflow:auto;padding:3px}
+.thumbs img {aspect-ratio:1;width:100%;object-fit:cover;border-radius:6px}
+.thumbs button {min-width:0;padding:2px}
+.thumbs button[aria-pressed=true]{outline:2px solid var(--green)}
+.sample {display:block;width:100%;aspect-ratio:1.6;border-radius:10px;object-fit:contain;background:#f4f7f5;margin-bottom:12px}
+.editions {padding:0 24px 24px}
+@media(max-width:760px){
+  .pagebar {gap:4px;padding:4px 8px;flex-wrap:wrap}
+  .pagebar button,.pagebar select,.manage {font-size:11px;padding:4px;min-height:28px}
+  .pagebar select {flex:1;min-width:65px}
+  .openHistory,.manage {display:none}
+  .dialogHead {padding:13px 15px}
+  .dialogHead strong {font-size:19px}
+  .mediaGrid {grid-template-columns:100%;padding:0 16px 16px;gap:15px}
+  .thumbs {display:flex;overflow-x:auto}
+  .thumbs button{min-width:80px}
+  .sample {max-height:150px}
+  .palette button {overflow-wrap:anywhere}
+}
+@media(min-width:761px){.compactHistory{display:none}}

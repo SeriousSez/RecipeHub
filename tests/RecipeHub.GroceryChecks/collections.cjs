@@ -27,14 +27,15 @@ async function browserPage(browser, mobile = false, auth = false, user = 'anna')
   });
   const session = auth ? await (await page.request.post(api + '/auth/login',
     { data: { identity:user+'@example.invalid', password:'Testpass1' } })).json() : null;
-  await page.addInitScript(({ session, mobile }) => {
+  await page.addInitScript(({ session, mobile, site }) => {
+    if (window !== window.top || location.origin !== site) return;
     localStorage.setItem('recipehub-guide-hint-dismissed','true');
     localStorage.setItem('recipehub-ui-language',mobile ? 'da' : 'en');
     if (session) {
       localStorage.setItem('userId',session.id);
       for (const key of ['userName','email','authToken']) localStorage.setItem(key,session[key]);
     }
-  }, { session, mobile });
+  }, { session, mobile, site });
   return page;
 }
 

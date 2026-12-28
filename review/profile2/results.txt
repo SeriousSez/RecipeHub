@@ -1,0 +1,275 @@
+PROFILE2 local review, 28 December 2026
+Selected build and regression output. Negative cases are asserted in the fixture.
+
+[ng5]
+                      | Initial total        |   1.42 MB |               264.97 kB
+chunk-B6GNYK7B.js     | studio-component     |  87.88 kB |                18.27 kB
+Application bundle generation complete. [16.467 seconds] - 2026-12-28T20:49:02.598Z
+
+[karma-final]
+TOTAL: 122 SUCCESS
+                                                              | Initial total                                              |   6.29 MB
+chunk-44KHONPT.js                                             | studio-component                                           |  80.43 kB |
+Application bundle generation complete. [8.860 seconds] - 2026-12-28T20:52:30.739Z
+
+[dot-final]
+Passed!  - Failed:     0, Passed:    85, Skipped:     0, Total:    85, Duration: 6 s - RecipeHub.TranslationTests.dll (net10.0)
+Passed!  - Failed:     0, Passed:    27, Skipped:     0, Total:    27, Duration: 537 ms - RecipeHub.AiTests.dll (net10.0)
+  RecipeHub.Api -> .\.build\worker\
+
+[automation-final]
+PASS empty loopback MySQL 8.4.13
+PASS Production refuses pending releases and leaves history untouched
+PASS EF snapshot matches the integrated MySQL design model
+PASS partial DDL not stamped, existing plan intact
+PASS populated downgrade blocked for ShoppingLists
+PASS populated downgrade blocked for ShoppingPreferences
+PASS empty sync downgrade
+PASS full exported SQL batch creates thirteen InnoDB tables and exactly seven history entries
+PASS upgrade, rollback, re-upgrade preserve existing data
+PASS five owner/list cascades and unique operation, snapshot and digest indexes
+PASS clean Production gate preserves history-only migration
+PASS shared concurrent daily quota, unset allowance fails closed
+PASS monthly ceiling includes retries and failed daily reservation rolled back
+PASS anonymous preference read and save denied
+PASS saved shopping location survives another login and ignores client owner
+PASS owner-only preference removal
+PASS strict CORS preflight, no-store, initial ETag and 304 without creating a list
+PASS legacy routes retired and private location lookup requires bearer
+PASS disabled sync rejects reads and writes
+PASS disabled sync keeps versioned pantry available
+PASS anonymous reads, writes and preview denied
+PASS conditional writes required and negative quantity rejected
+PASS simultaneous duplicate, lost acknowledgement and payload mismatch
+PASS client owner ignored and cross-user edits, transfers and pantry access denied
+PASS concurrent edits return a single winner
+PASS concurrent adds and disjoint retry
+PASS malformed pantry rolls transfer back
+PASS transfer exactly once with tombstone
+PASS two API processes preserve concurrent settings, preference and stock
+PASS stale pantry replacement blocked
+PASS pantry accepts only the version read by the caller
+PASS transfer multiple matching contributions
+PASS purchases add to stock and incompatible units remain separate
+PASS empty settings sibling cannot hide stock
+PASS ambiguous populated pantry documents blocked
+PASS explicit import, legitimate duplicates, receipt and content replay
+PASS preview scales to grams, checks owner and requires explicit confirmation
+PASS location changes invalidate reviewed basket
+PASS manual food plan edit invalidates pending review
+PASS simultaneous confirmations and recovery produce 28 private entries, one grocery line and one owner receipt
+PASS duplicate week and operation mutation blocked
+PASS failed insert after grocery write rolls back entire confirmation
+PASS same operation recovers after failure and replaces exactly once
+PASS rename retains ownership by subject on both processes
+PASS lockout blocks readback and retries
+PASS password reset invalidates other process immediately after commit
+PASS revocation blocks pending writes, preference reads and replays
+PASS deleted subject cannot re-create owned data
+PASS streamable HTTP handshake and POST-only operation
+PASS untrusted browser origin refused
+PASS oversize body refused
+PASS MCP challenge and OAuth discovery
+PASS tool discovery
+PASS exact callback and PKCE required
+PASS denial returns no code and consumes consent request
+PASS only signed in owner can consent to disclosed scopes
+PASS callback, issuer and state
+PASS wrong verifier and audience denied
+PASS one-use code and renewal opt-in
+PASS strict scopes and separation of login and assistant tokens
+PASS callback, issuer and state
+PASS access expiration
+PASS refresh rotation and family revocation on reuse
+PASS callback, issuer and state
+PASS extra account arguments rejected
+PASS callback, issuer and state
+PASS preferences redacted, recipe details, scoped pantry, existing week and list
+PASS seven varied days, three sessions, complete checkout under budget
+PASS batch schedule accounts for all freezer servings
+PASS pantry recipe, four-serving scaling and stock deduction
+PASS nutrition sums, cached repeat, cross-account isolation and no unapproved writes
+PASS owner approves exact preview
+PASS interruption rolls back list and receipt
+PASS concurrent retry, recovered receipt, synchronized list, manual item and unrelated week preserved
+PASS Danish replacement preview and separate opt-in
+PASS stale offline edit rejected, rebase invalidates assistant approval
+PASS account pricing rate limit
+PASS bounded saved-location offer search
+PASS quota exhausted, price gaps and budget unknown
+PASS changed planning preferences require a fresh proposal
+PASS provider deadline leaves prices unknown
+PASS owner revocation blocks both access and renewal
+PASS SECURITY1 session stamp change invalidates assistant access
+PASS populated downgrade refused, data and migration history intact
+PASS logical backup, restore and ordered data equality in second database
+
+[studio-final]
+PASS empty loopback MySQL 8.4.13
+PASS owner endpoints require a session
+PASS normalized slug collision, invalid path, markup and duplicate entries rejected
+PASS foreign read, write, append, delete and feature denied
+PASS non-photo, truncated JPEG and oversized uploads refused
+PASS configurable owner quota enforced
+PASS recipe quota covers creation and append
+PASS public cover decoded and re-encoded with no-store
+PASS anonymous projection is minimal and attributes original creator
+PASS stored Danish title without changing author
+PASS owner-scoped slugs and private multi-membership without copies
+PASS idempotent save and stale editor protection
+PASS published recipe caches primed
+PASS privacy change removes card, photo and count across owners
+PASS withdrawal hides cached detail, catalogue, selector and planner membership
+PASS restoring publication restores membership
+PASS creator deletes source via recipe API
+PASS recipe deletion cascades links only
+PASS collection deletion keeps all source recipes
+PASS unlisted only by link, recipe order retained
+PASS private book and cover inaccessible by previous URL
+PASS owner planner source returns ordered live IDs only
+PASS valid PNG normalized and empty page returned
+PASS removing a cover revokes its previous URL
+PASS hidden profile still editable and directory hidden
+PASS public features selected and reordered
+PASS legacy profile fields preserved
+PASS creator search and ownership filter
+PASS planner retains creator, original yield, nutrition and requested servings
+PASS Studio legacy routing and bearer-only draft, preview and publication
+PASS Studio legacy highlights, order, theme and biography
+PASS Studio version, block kind, duplicate IDs, layouts and limits
+PASS Studio markup, unknown fields, script links and style injection denied
+PASS Studio invalid image denied
+PASS Studio normalized image kept private
+PASS Studio a missing concurrency token cannot create a draft
+PASS Studio foreign photo cannot be previewed or published
+PASS Studio simultaneous initial saves have one winner
+PASS Studio private preview, account isolation and unchanged legacy page
+PASS Studio stale publication and foreign version rejected
+PASS Studio attributed manual, dynamic and collection projections, hidden content omitted, published media
+PASS Studio withdrawal removes all affected references
+PASS Studio unlisted book, cover and sourced rows removed
+PASS Studio private book, cover and sourced rows removed
+PASS Studio hidden profile immediately revokes site and images
+PASS Studio autosaved edits isolated from live page and publication ID
+PASS Studio distinct stable publication IDs retained
+PASS Studio restore affects only draft and old image URL stays revoked
+PASS Studio last publication recoverable
+PASS Studio reserved and duplicate slugs, duplicate section IDs and draft homepage denied
+PASS Studio unsafe navigation, recursive dropdown and spoofed video provider refused even in hidden content
+PASS Studio atomic multi-page draft, sharing and navigation isolation
+PASS Studio ordered dropdown, page sections, shared settings, draft and hidden item removal
+PASS Studio encoded server metadata and visible sitemap entries only
+PASS Studio profile revokes subpages, shares and sitemap
+PASS Studio navigation rechecks collection visibility
+PASS Studio favorite projection primed before withdrawal
+PASS Studio owner private reading, anonymous and cross-owner denial, cached and live withdrawal, plan history retained
+PASS Studio republishing restores prior memberships and plans
+PASS Studio page order and rename retain ID, alias resolves canonical name and honors noindex
+PASS Studio homepage reassignment
+PASS Studio deletion revokes aliases and public media
+PASS Studio reused asset protected by older revisions, metadata and usage scoped to owner
+PASS Studio owner revision preview
+PASS Studio restore by stable revision into draft only
+PASS Studio bounded timestamped history and deletion after last retained reference expires
+PASS logical backup, restore and ordered data equality in second database
+
+[books-web]
+PASS cookbook-desktop-en
+PASS profile-desktop-en
+PASS shelf-desktop-en
+PASS slow-sundays-desktop-en
+PASS garden-bowl-desktop-en
+HTTP 404 /collections/public/anna/no-such-book
+PASS cookbook-mobile-da
+PASS list-mobile-da
+PASS profile-mobile-da
+HTTP 404 /collections/public/anna/no-such-book
+PASS workspace-desktop-en
+PASS meal-picker-desktop-en
+PASS profile-editor-desktop-en
+PASS editor-mobile-da
+PASS owner CRUD, drag, keyboard, copy, save, profile editor and planner
+
+[profile-ui8]
+PASS editor-templates
+PASS custom draft retained on cancelled template change
+PASS template, fonts, accent, cover, inline editing, undo and redo
+PASS editor-curation
+PASS image alt text, caption, separator presets and safe text formatting
+PASS manual selections, original authors, collection order, drag, keyboard alternatives, duplicate, hide, remove
+HTTP 503 /sites/draft
+PASS editor-save-recovery
+PASS legacy-while-draft
+PASS autosave failure, in-memory recovery, private save and unchanged anonymous page
+PASS editor-desktop-en
+PASS editor-design
+PASS editor-mobile-preview
+PASS private-preview
+PASS editor-mobile-da
+PASS properties-mobile-da
+PASS editorial-desktop-en
+PASS editorial-desktop-en-full
+PASS anonymous metadata, share fallback and original links
+PASS editorial-mobile-da
+PASS editorial-mobile-da-full
+PASS withdrawn
+PASS withdrawn recipe removed after anonymous refresh
+PASS restored
+PASS restore previous into private draft, explicit republication and withdrawal still enforced
+PASS nordic-desktop-en
+PASS nordic-desktop-en-full
+PASS nordic-mobile-da
+PASS nordic-mobile-da-full
+PASS midnight-desktop-en
+PASS midnight-desktop-en-full
+PASS midnight-mobile-da
+PASS midnight-mobile-da-full
+PASS mediterranean-desktop-en
+PASS mediterranean-desktop-en-full
+PASS mediterranean-mobile-da
+PASS mediterranean-mobile-da-full
+
+[web8]
+PASS editorial three live pages and private notes
+PASS nordic three live pages and private notes
+PASS midnight three live pages and private notes
+PASS mediterranean three live pages and private notes
+PASS editorial-desktop-en
+PASS dropdown-desktop-en
+PASS editorial-inside-desktop-en
+PASS keyboard dropdown, title search, category filter and reduced motion carousel
+PASS editorial-mobile-da
+PASS dropdown-mobile-da
+PASS editorial-inside-mobile-da
+PASS keyboard dropdown, title search, category filter and reduced motion carousel
+PASS nordic-desktop-en
+PASS nordic-inside-desktop-en
+PASS nordic-mobile-da
+PASS nordic-inside-mobile-da
+PASS midnight-desktop-en
+PASS midnight-inside-desktop-en
+PASS midnight-mobile-da
+PASS midnight-inside-mobile-da
+PASS mediterranean-desktop-en
+PASS mediterranean-inside-desktop-en
+PASS mediterranean-mobile-da
+PASS mediterranean-inside-mobile-da
+PASS studio-desktop
+PASS studio-pages
+PASS studio-navigation
+PASS studio-media
+PASS studio-history
+PASS UI create, copy, reserved slug, reorder, delete, navigation, media search, preview and restore without publishing
+PASS studio-mobile-da
+PASS studio-pages-mobile-da
+PASS studio-recovery
+PASS close, account change, recovery from persisted edits and private save
+HTTP 409 /sites/draft
+PASS reuse, crop, focal point, consent-gated iframe, version conflict and explicit discard
+PASS old slug redirects to the current canonical route and cross-page section link resolves
+PASS recipe-visibility
+PASS creator withdrawal, private copy and republication
+
+[gallery]
+PASS offline gallery at 1440px, 27 distinct captures decoded, no horizontal overflow
+PASS offline gallery at 390px, 27 distinct captures decoded, no horizontal overflow

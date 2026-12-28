@@ -22,6 +22,7 @@ namespace RecipeHub.Api.Controllers
 {
     [ApiController]
     [Route("[controller]")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public class RecipeController : Controller
     {
         private const string RecipeCacheVersionKey = "recipes:cache:version";
@@ -53,6 +54,50 @@ namespace RecipeHub.Api.Controllers
             _recipeTranslationService = recipeTranslationService;
             _recipeGenerationService = recipeGenerationService;
             _translationQueue = translationQueue;
+        }
+
+        // The only reads bypassing withdrawal are bearer-only and scoped to the source creator.
+        private IQueryable<Domain.Entities.Recipe.Recipe> OwnedIncludingPrivate()
+        {
+            var owner = User.AccountId();
+            return _context.Recipes.IgnoreQueryFilters().AsNoTracking()
+                .Where(r => owner != null && r.Creator.Id == owner);
+        }
+
+        [HttpGet("visibility"), Authorize(AuthenticationSchemes = "Bearer")]
+        public async Task<IActionResult> Visibility() =>
+            Ok(await OwnedIncludingPrivate().OrderBy(r => r.Title).Select(r => new
+            {
+                r.Id, r.Title, isPublic = !_context.PrivateRecipes.Any(p => p.RecipeId == r.Id)
+            }).ToListAsync());
+
+        [HttpGet("visibility/{id:guid}"), Authorize(AuthenticationSchemes = "Bearer")]
+        public async Task<IActionResult> OwnerCopy(Guid id)
+        {
+            var recipe = await OwnedIncludingPrivate().Where(r => r.Id == id).Select(r => new
+            {
+                r.Id, r.Title, r.Description, r.Instructions, r.Portions, r.Language, image = r.Image.Url,
+                ingredients = r.RecipeIngredients.OrderBy(i => i.GroupOrder).ThenBy(i => i.IngredientOrder)
+                    .Select(i => new { i.Ingredient.Name, i.Amount, i.AmountType, i.Group })
+            }).SingleOrDefaultAsync();
+            return recipe == null ? NotFound() : Ok(recipe);
+        }
+
+        [HttpPut("visibility/{id:guid}"), Authorize(AuthenticationSchemes = "Bearer")]
+        public async Task<IActionResult> SetVisibility(Guid id, [FromBody] bool isPublic)
+        {
+            var owner = User.AccountId();
+            if (owner == null) return Unauthorized();
+            await using var tx = _context.Database.IsRelational() ? await _context.Database.BeginTransactionAsync() : null;
+            if (tx != null && !await _context.LockOwnerAsync(owner)) return Unauthorized();
+            if (!await OwnedIncludingPrivate().AnyAsync(r => r.Id == id)) return NotFound();
+            var marker = await _context.PrivateRecipes.SingleOrDefaultAsync(p => p.RecipeId == id);
+            if (isPublic && marker != null) _context.PrivateRecipes.Remove(marker);
+            if (!isPublic && marker == null) _context.PrivateRecipes.Add(new Domain.Entities.PrivateRecipe { RecipeId = id });
+            await _context.SaveChangesAsync();
+            if (tx != null) await tx.CommitAsync();
+            BumpRecipeCacheVersion();
+            return Ok(new { id, isPublic });
         }
 
         [HttpPost("estimate-nutrition")]
@@ -807,7 +852,7 @@ namespace RecipeHub.Api.Controllers
                 return NotFound();
             }
 
-            Response.Headers.CacheControl = "public,max-age=86400";
+            Response.Headers.CacheControl = "no-store";
             return result;
         }
 

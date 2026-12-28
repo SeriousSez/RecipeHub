@@ -49,7 +49,7 @@ public class RecipeImageTests
         var other = Assert.IsType<FileContentResult>(await controller.GetRecipeImage(second.Id));
         Assert.Equal(new byte[] { 2 }, other.FileContents);
         Assert.Equal("image/jpeg", other.ContentType);
-        Assert.Equal("public,max-age=86400", controller.Response.Headers.CacheControl.ToString());
+        Assert.Equal("no-store", controller.Response.Headers.CacheControl.ToString());
         Assert.False(cache.TryGetValue("recipes:getall:v0", out _));
         Assert.Empty(db.ChangeTracker.Entries());
     }

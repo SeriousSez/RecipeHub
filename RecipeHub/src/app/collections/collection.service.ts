@@ -20,7 +20,7 @@ export interface CollectionSummary extends CollectionInfo {
   modifiedUtc: string;
   featuredPosition?: number;
 }
-export interface CollectionCard { id: string; title: string; creator: string; hasPhoto: boolean }
+export interface CollectionCard { id: string; title: string; creator: string; hasPhoto: boolean; categories?:string[] }
 export interface CollectionPage {
   schemaVersion: 1;
   collection: CollectionSummary;

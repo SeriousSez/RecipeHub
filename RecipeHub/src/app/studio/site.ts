@@ -1,16 +1,18 @@
 import { CollectionCard, CollectionSummary } from '../collections/collection.service';
 
-export const kinds = ['hero', 'recipes', 'books', 'featured', 'text', 'about', 'image', 'divider'] as const;
+export const kinds = ['hero', 'recipes', 'books', 'featured', 'text', 'about', 'image', 'divider', 'gallery', 'split', 'quote', 'categories', 'search', 'social', 'video'] as const;
 export type Kind = typeof kinds[number];
 export type Block = {
   id: string; kind: Kind; heading: string; body: string; subtitle: string; interests: string;
   align: string; layout: string; position: string; background: string; size: string;
+  images?: GalleryPhoto[]; x?:number; y?:number; crop?:string; video?:string;
   photoId?: string; alt: string; links?: { label: string; url: string }[];
   recipeIds?: string[]; bookIds?: string[]; source: string; columns: number; hidden: boolean;
 };
 export const fonts: Record<string, string> = {
   classic: 'Georgia, serif', modern: 'Arial, sans-serif', humanist: '"Segoe UI", sans-serif',
-  literary: '"Palatino Linotype", Palatino, Georgia, serif', mono: 'Consolas, monospace'
+  literary: '"Palatino Linotype", Palatino, Georgia, serif', mono: 'Consolas, monospace',
+  bookSerif:'Cambria, Charter, serif', rounded:'"Trebuchet MS", sans-serif', grotesk:'"Helvetica Neue", Helvetica, Arial, sans-serif'
 };
 export const sizes = ['small', 'medium', 'large'];
 export const styleOptions = {
@@ -20,20 +22,82 @@ export const styleOptions = {
 };
 export const colors = ['background','ink','accent'] as const;
 export type Style = Record<keyof typeof styleOptions | typeof colors[number], string>;
-export interface Site { schemaVersion: 1; title: string; style: Style; blocks: Block[] }
+export interface GalleryPhoto { photoId:string; alt:string; caption:string; x:number; y:number; crop:string }
+export interface Asset { id:string; alt:string; caption:string; bytes:number; usage:string[] }
+export interface Media { bytes:number; limit:number; photos:Asset[] }
+export interface Settings {
+  logoId?:string; align:string; sticky:boolean; footer:string; footerText:string; social:{label:string;url:string}[];
+}
+export interface Page {
+  id:string; title:string; slug:string; blocks:Block[]; published:boolean; hidden:boolean;
+  description:string; metaTitle:string; noIndex:boolean; shareId?:string;
+}
+export interface Nav {
+  id:string; kind:'page'|'group'|'external'|'book'; label:string; pageId?:string; sectionId?:string;
+  bookId?:string; url?:string; hidden?:boolean; parentId?:string;
+}
+export interface MenuLink { label:string; url:string; children?:MenuLink[]; pageId?:string; sectionId?:string }
+export interface Site {
+  schemaVersion:1|2; title:string; style:Style; blocks:Block[];
+  pages?:Page[]; homeId?:string; navigation?:Nav[]; settings?:Settings;
+}
+export interface Website extends Site { schemaVersion:2; pages:Page[]; homeId:string; navigation:Nav[]; settings:Settings }
+
+export const reserved = ['collections','photos','books','api','studio','profile','admin','account','login','settings','preview','draft','edit','sitemap','assets'];
+export function slugAllowed(slug:string,pages:Page[],id:string) {
+  return /^[a-z0-9]+(-[a-z0-9]+)*$/.test(slug) && slug.length<=64 && !reserved.includes(slug) &&
+    !pages.some(p=>p.id!==id && p.slug===slug);
+}
+export function newPage(title:string,pages:Page[],source?:Page):Page {
+  let n=1;
+  while (!slugAllowed('page-'+n,pages,'')) n++;
+  const blocks = source ? structuredClone(source.blocks).map(b=>({...b,id:crypto.randomUUID()})) : [createBlock('hero',title)];
+  return { hidden:false, noIndex:false, description:'', metaTitle:'', ...source, id:crypto.randomUUID(),
+    slug:'page-'+n, title:title.slice(0,100), blocks, published:false };
+}
+export function website(site:Site, home:string):Website {
+  if (site.schemaVersion===2) return site as Website;
+  const page = { ...newPage(home,[]), id:'20000000-0000-4000-8000-000000000001', slug:'home', published:true, blocks:site.blocks };
+  return {...site, schemaVersion:2, homeId:page.id, blocks:[], pages:[page],
+    settings:{align:'center',sticky:false,footer:'inline',footerText:'',social:[]},
+    navigation:[{id:crypto.randomUUID(),kind:'page',label:home,pageId:page.id}]};
+}
+export function reorder<T>(items:T[], index:number, to:number) {
+  const copy = items.slice();
+  if (to>=0 && to<items.length && index>=0 && index<items.length) copy.splice(to,0,copy.splice(index,1)[0]);
+  return copy;
+}
+export function contrast(a:string,b:string) {
+  function luminance(hex:string) {
+    const channels = [1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)/255)
+      .map(c=>c<=0.04045 ? c/12.92 : ((c+.055)/1.055)**2.4);
+    return .2126*channels[0]+.7152*channels[1]+.0722*channels[2];
+  }
+  const [x,y]=[luminance(a),luminance(b)].sort((x,y)=>x-y);
+  return (y+.05)/(x+.05);
+}
+export function photoIds(doc:Site) {
+  return new Set([doc.settings?.logoId,...(doc.pages || []).flatMap(p=>[p.shareId,...p.blocks.flatMap(b=>
+    [b.photoId,...(b.images||[]).map(i=>i.photoId)])])].filter((x):x is string=>!!x));
+}
+
 export type Book = Pick<CollectionSummary, 'id'|'slug'|'title'|'description'|'recipeCount'|'hasCover'|'firstPhoto'>;
 export interface Rendered {
-  document: Site; owner: string;
+  document: Site; owner: string; menu?:MenuLink[];
+  page?:{ id:string; slug:string; title:string; description:string; shareId?:string; noIndex:boolean };
   recipes: Record<string, CollectionCard[]>; books: Record<string, Book[]>;
 }
-export interface Revision { document: Site; version: string; published: boolean; previous: boolean }
+export interface Edition { id:string; utc?:string }
+export interface Revision { history:Edition[]; document: Site; version: string; published: boolean; previous: boolean }
 export interface Draft extends Revision { owner: string; visible: boolean }
 export const layouts: Partial<Record<Kind, string[]>> = {
-  hero: ['full','split','centered','arch'], recipes: ['grid','list'], books: ['grid','editorial'],
+  hero: ['full','split','centered','arch'], recipes: ['grid','list','carousel'], books: ['grid','editorial','carousel'],
+  gallery:['grid','masonry'], split:['left','right'],
   featured: ['left','right','centered'], divider: ['line','blank']
 };
 export const icons: Record<Kind, string> = { hero: 'image', recipes:'utensils', books:'book-open',
-  featured:'star', text:'align-left', about:'user', image:'image', divider:'minus' };
+  featured:'star', text:'align-left', about:'user', image:'image', divider:'minus', gallery:'images', split:'columns', quote:'quote-left',
+  categories:'tags', search:'search', social:'link', video:'play-circle' };
 
 export function createBlock(kind: Kind, heading = ''): Block {
   return { id: crypto.randomUUID(), kind, heading, body:'', subtitle:'', interests:'', align:'left',

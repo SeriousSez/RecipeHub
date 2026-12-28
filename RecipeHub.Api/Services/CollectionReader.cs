@@ -13,7 +13,7 @@ namespace RecipeHub.Api.Services;
 public record CollectionSummary(Guid Id, string Owner, string Title, string Slug, string Description,
     string Visibility, DateTime CreatedUtc, DateTime ModifiedUtc, bool HasCover, Guid? FirstPhoto,
     int RecipeCount, int? FeaturedPosition, Guid Version);
-public record CollectionCard(Guid Id, string Title, string Creator, bool HasPhoto);
+public record CollectionCard(Guid Id, string Title, string Creator, bool HasPhoto, List<string> Categories = null);
 public record RecipeGridBlock(List<CollectionCard> Recipes)
 {
     public string Type => "recipeGrid";
@@ -69,15 +69,15 @@ public sealed class CollectionReader(RecipeHubContext db, IRecipeTranslationServ
         orderby entry.Position
         select recipe;
 
-    public async Task<List<CollectionCard>> Cards(IQueryable<Recipe> recipes, string language)
+    public async Task<List<CollectionCard>> Cards(IQueryable<Recipe> recipes, string language, bool categories = false)
     {
         var rows = await recipes.Select(r => new {
-            r.Id, r.Title, Creator = r.Creator.UserName, r.Language, r.LastUpdated, HasPhoto = r.ImageId != null
+            r.Id, r.Title, r.Categories, Creator = r.Creator.UserName, r.Language, r.LastUpdated, HasPhoto = r.ImageId != null
         }).ToListAsync();
         var localized = await translations.GetAvailableStoredTranslationsAsync(rows.Select(r => new RecipeResponse {
             Id = r.Id, Title = r.Title, Language = r.Language, LastUpdated = r.LastUpdated, Ingredients = new()
         }).ToList(), language);
         return rows.Select(r => new CollectionCard(r.Id,
-            localized.GetValueOrDefault(r.Id)?.Title ?? r.Title, r.Creator, r.HasPhoto)).ToList();
+            localized.GetValueOrDefault(r.Id)?.Title ?? r.Title, r.Creator, r.HasPhoto, categories ? r.Categories : null)).ToList();
     }
 }

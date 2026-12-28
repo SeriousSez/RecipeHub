@@ -24,12 +24,14 @@ export const handleMatcher: UrlMatcher = segments => {
 
 const cookbook = () => import('./collections/cookbook.component').then(m => m.CookbookComponent);
 const routes: Routes = [
+  { path:'visibility', canActivate:[AuthGuard], loadComponent:()=>import('./studio/visibility.component').then(m=>m.VisibilityComponent) },
   { path: 'studio', canActivate: [AuthGuard], canDeactivate: [ (editor: import('./studio/studio.component').StudioComponent) => editor.leave() ], loadComponent: () => import('./studio/studio.component').then(m => m.StudioComponent) },
   { path: 'collections', canActivate: [AuthGuard], loadComponent: () => import('./collections/workspace.component').then(m => m.WorkspaceComponent) },
   { matcher: handleMatcher, children: [
     { path: '', pathMatch: 'full', component: PublicProfileComponent },
     { path: 'collections', pathMatch: 'full', loadComponent: cookbook },
-    { path: 'collections/:slug', loadComponent: cookbook }
+    { path: 'collections/:slug', loadComponent: cookbook },
+    { path: ':slug', component: PublicProfileComponent }
   ] },
   { path: '', component: HomeComponent },
   { path: 'account', loadChildren: () => import('./account/account.module').then(m => m.AccountModule), canActivate: [AuthGuard] },

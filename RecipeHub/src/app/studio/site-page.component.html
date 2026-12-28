@@ -3,12 +3,38 @@
   [attr.data-radius]="style.radius" [attr.data-ratio]="style.ratio" [attr.data-face]="style.headingFont"
   [style.--paper]="style.background" [style.--ink]="style.ink" [style.--accent]="style.accent"
   [style.--heading]="fonts[style.headingFont]" [style.--body]="fonts[style.bodyFont]">
-  <header>
-    <button class="mast" (click)="go()">{{ page.title }}</button>
-    <nav>
-      <button (click)="go()">{{ 'studio.home' | translate }}</button>
-      @for (key of ['recipes','books','about']; track key) {
-        @if (first($any(key)); as target) { <button (click)="go(target)">{{ 'studio.nav' + key | translate }}</button> }
+  <header [class.sticky]="page.settings?.sticky" (keydown.escape)="escape()">
+    <button class="mast" (click)="home()">
+      @if (page.settings?.logoId;as logo) {<img class="logo" [src]="source(logo)" alt="">}
+      {{ page.title }}
+    </button>
+    @if (view.menu?.length) {
+      <button class="toggle" [attr.aria-expanded]="menuOpen" (click)="menuOpen=!menuOpen;expanded=undefined">{{'studio.menu'|translate}} {{menuOpen?'−':'＋'}}</button>
+    }
+    <nav [class.custom]="!!view.menu" [class.show]="menuOpen" [attr.data-align]="page.settings?.align">
+      @if (view.menu) {
+        @for(item of view.menu;track $index){
+          @if(item.children){
+            <div class="group" (focusout)="!$any($event.currentTarget).contains($event.relatedTarget) && expanded===item && (expanded=undefined)">
+              <button [attr.aria-expanded]="expanded===item" (click)="expanded=expanded===item?undefined:item">{{item.label}} ⌄</button>
+              @if(expanded===item){
+                <div class="dropdown">
+                  @for(child of item.children;track $index){
+                    <a [href]="child.url" rel="noopener noreferrer" (click)="follow($event,child)">{{child.label}}</a>
+                  }
+                </div>
+              }
+            </div>
+          } @else {
+            <a [href]="item.url" [attr.aria-current]="item.pageId===view.page?.id && !item.sectionId?'page':null"
+              rel="noopener noreferrer" (click)="follow($event,item)">{{item.label}}</a>
+          }
+        }
+      } @else {
+        <button (click)="go()">{{ 'studio.home' | translate }}</button>
+        @for (key of ['recipes','books','about']; track key) {
+          @if (first($any(key)); as target) { <button (click)="go(target)">{{ 'studio.nav' + key | translate }}</button> }
+        }
       }
     </nav>
     @if (!privatePreview) {
@@ -22,9 +48,20 @@
     @let books = view.books[b.id] || [];
     <section [attr.data-block]="b.id" [attr.data-kind]="b.kind" [attr.data-layout]="b.layout" [attr.data-size]="b.size"
       [class.selectable]="editing" [class.chosen]="editing && b.id === selected"
-      [style.--columns]="b.columns" [style.--position]="b.position" [style.--align]="b.align"
+      [style.--columns]="b.columns" [style.--position]="position(b)" [id]="'section-'+b.id" [attr.data-crop]="b.crop" [style.background-color]="b.background||null" [class.tinted]="b.background" [style.--align]="b.align"
       [attr.tabindex]="editing ? 0 : null" (click)="click($event,b)"
       (keydown.enter)="editing && $event.target === $event.currentTarget && selectBlock.emit(b.id)">
+      @if(b.layout==='carousel'){
+        <div class="arrows">
+          @for(d of [-1,1];track d){
+            <button [attr.aria-label]="(d<0?'studio.backSlide':'studio.nextSlide')|translate" (click)="slide(b.id,d)">{{d<0?'←':'→'}}</button>
+          }
+        </div>
+      }
+      @if(['gallery','search','categories','social','video'].includes(b.kind)){
+        @if(b.heading){<h2>{{b.heading}}</h2>}
+        @if(b.body){<p>{{b.body}}</p>}
+      }
       @switch (b.kind) {
         @case ('hero') {
           <div class="opening" [class.illustrated]="!!image">
@@ -37,10 +74,60 @@
             </div>
           </div>
         }
+        @case ('gallery') {
+          <div class="gallery">
+            @for(im of b.images;track $index){
+              <figure [attr.data-crop]="im.crop">
+                <img [src]="source(im.photoId)" [alt]="im.alt" loading="lazy" [style.object-position]="im.x+'% '+im.y+'%'">
+                @if(im.caption){<figcaption>{{im.caption}}</figcaption>}
+              </figure>
+            } @empty { @if(editing){<p>{{'studio.choosePhoto'|translate}}</p>} }
+          </div>
+        }
+        @case ('quote') {
+          <blockquote><p>“{{b.body}}”</p><cite>{{b.heading}}</cite></blockquote>
+        }
+        @case ('split') {
+          <div class="spot">
+            @if(image){<img [src]="image" [alt]="b.alt" loading="lazy">}
+            <div><h2>{{b.heading}}</h2><p>{{b.body}}</p></div>
+          </div>
+        }
+        @case ('social') {
+          @for(link of b.links;track $index){<a class="social" [href]="link.url" rel="noopener noreferrer">{{link.label}} ↗</a>}
+        }
+        @case ('video') {
+          @if(b.video && videos[b.video]){
+            <iframe [src]="videos[b.video]" [title]="b.heading||('studio.video'|translate)" sandbox="allow-scripts allow-same-origin allow-presentation" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
+          } @else {
+            <button class="action" (click)="play(b)">▷ {{'studio.loadVideo'|translate}} · {{b.video?.startsWith('https://vimeo.com/')?'Vimeo':'YouTube'}}</button>
+            <p class="notice">{{'studio.videoPrivacy'|translate}}</p>
+          }
+        }
+        @case ('search')
+        @case ('categories') {
+          @if(b.kind==='search'){
+            <input class="query" type="search" [attr.aria-label]="'studio.search'|translate" [placeholder]="'studio.search'|translate" [(ngModel)]="queries[b.id]">
+          } @else {
+            <div class="filters">
+              @for(c of [''].concat(categories(recipes));track c){
+                <button [attr.aria-pressed]="(queries[b.id]||'')===c" (click)="queries[b.id]=c">{{c||('studio.everything'|translate)}}</button>
+              }
+            </div>
+          }
+          <div class="tiles" aria-live="polite">
+            @for(r of filter(b,recipes);track r.id){
+              <a class="tile" [routerLink]="editing?null:recipe(r)">
+                @if(r.hasPhoto){<img [src]="api.photo(r.id)" [alt]="r.title" loading="lazy">}
+                <div><h3>{{r.title}}</h3><span class="credit">&#64;{{r.creator}}</span></div>
+              </a>
+            } @empty {<p>{{'books.none'|translate}}</p>}
+          </div>
+        }
         @case ('recipes') {
           @if (b.heading) { <h2 [plain]="b.heading" [editable]="editing" (plainChange)="change(b.id,'heading',$event)"></h2> }
           @if (b.body) { <p [plain]="b.body" [editable]="editing" (plainChange)="change(b.id,'body',$event)"></p> }
-          <div class="tiles">
+          <div class="tiles" [attr.tabindex]="b.layout==='carousel'?0:null" [attr.aria-label]="b.heading||null">
             @for (r of recipes; track r.id) {
               <a class="tile" [routerLink]="editing ? null : recipe(r)">
                 @if (r.hasPhoto) { <img [src]="api.photo(r.id)" [alt]="r.title" loading="lazy" /> }
@@ -55,7 +142,7 @@
             <a [routerLink]="editing ? null : [anchor, 'collections']">{{ 'books.allBooks' | translate }} →</a>
           </div>
           @if (b.body) { <p [plain]="b.body" [editable]="editing" (plainChange)="change(b.id,'body',$event)"></p> }
-          <div class="tiles">
+          <div class="tiles" [attr.tabindex]="b.layout==='carousel'?0:null" [attr.aria-label]="b.heading||null">
             @for (book of books; track book.id) {
               <a class="tile" [routerLink]="editing ? null : [anchor,'collections',book.slug]">
                 @if (cover(book); as url) { <div class="bound"><img [src]="url" [alt]="book.title" loading="lazy" /></div> }
@@ -108,5 +195,9 @@
       }
     </section>
   }
-  <footer><span>{{page.title}} &nbsp; · &nbsp; &#64;{{owner}}</span><a routerLink="/">RecipeHub ↗</a></footer>
+  <footer [attr.data-footer]="page.settings?.footer">
+    @if(page.settings?.footer!=='minimal'){<span>{{page.settings?.footerText || page.title+' · @'+owner}}</span>}
+    @for(link of page.settings?.social;track $index){<a [href]="link.url" rel="noopener noreferrer">{{link.label}} ↗</a>}
+    <a routerLink="/">RecipeHub ↗</a>
+  </footer>
 </article>

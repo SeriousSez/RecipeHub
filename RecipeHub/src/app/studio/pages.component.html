@@ -1,0 +1,87 @@
+<div class="tabs">
+  <button [attr.aria-pressed]="!navMode" (click)="navMode=false">{{'studio.pages'|translate}}</button>
+  <button [attr.aria-pressed]="navMode" (click)="navMode=true">{{'studio.navigation'|translate}}</button>
+</div>
+@if (!navMode) {
+<div class="columns">
+  <div class="rail">
+    @for (p of pages; track p.id; let i=$index) {
+      <div class="pageRow" [class.active]="p.id===page.id">
+        <button class="name" [attr.data-page]="p.slug" (click)="choose.emit(p.id)">
+          {{p.title || '…'}} <small>{{(p.id===site.homeId?'studio.home':p.published?'studio.ready':'studio.private')|translate}} · /{{p.id===site.homeId?'':p.slug}}</small>
+        </button>
+        @for (d of [-1,1]; track d) {
+          <button [disabled]="i+d<0||i+d>=pages.length" [attr.aria-label]="(d<0?'books.up':'books.down')|translate" (click)="move(i,d)">{{d<0?'↑':'↓'}}</button>
+        }
+      </div>
+    }
+    <button class="primary" data-new (click)="add()" [disabled]="pages.length>=16||nav.length>=48">＋ {{'studio.newPage'|translate}}</button>
+    <p>{{'studio.pageHint'|translate}}</p>
+  </div>
+  <div class="form">
+    <label>{{'studio.pageTitle'|translate}}<input data-title maxlength="100" [ngModel]="page.title" (ngModelChange)="patch({title:$event})"></label>
+    <label>{{'studio.slug'|translate}}<input data-slug maxlength="64" [ngModel]="page.slug" (ngModelChange)="patch({slug:$event})" [attr.aria-invalid]="!valid"></label>
+    @if (!valid) { <p role="alert">{{'studio.badSlug'|translate}}</p> }
+    <label><input data-live type="checkbox" [disabled]="page.id===site.homeId" [ngModel]="page.published" (ngModelChange)="patch({published:$event})"> {{'studio.include'|translate}}</label>
+    <label><input type="checkbox" [ngModel]="page.hidden" (ngModelChange)="patch({hidden:$event})"> {{'studio.hideNav'|translate}}</label>
+    <details><summary>{{'studio.metadata'|translate}}</summary>
+      <label>{{'studio.metaTitle'|translate}}<input maxlength="100" [ngModel]="page.metaTitle" (ngModelChange)="patch({metaTitle:$event})"></label>
+      <label>{{'studio.description'|translate}}<textarea maxlength="300" rows="3" [ngModel]="page.description" (ngModelChange)="patch({description:$event})"></textarea></label>
+      <label><input type="checkbox" [ngModel]="page.noIndex" (ngModelChange)="patch({noIndex:$event})"> {{'studio.noIndex'|translate}}</label>
+      <button (click)="pickShare.emit()">{{'studio.shareImage'|translate}} {{page.shareId?'✓':'＋'}}</button>
+      @if (page.shareId) { <button (click)="patch({shareId:undefined})">{{'books.remove'|translate}}</button> }
+    </details>
+    <div class="actions">
+      @if (page.id!==site.homeId) { <button data-home (click)="home()">{{'studio.setHome'|translate}}</button> }
+      <button data-copy [disabled]="pages.length>=16||nav.length>=48" (click)="add(true)">{{'books.copy'|translate}}</button>
+      @if (page.id!==site.homeId) { <button class="danger" data-delete (click)="remove()">{{'books.remove'|translate}}</button> }
+    </div>
+  </div>
+</div>
+} @else {
+<div class="columns">
+  <div class="rail">
+    <p>{{'studio.navHint'|translate}}</p>
+    @for (kind of ['page','book','external','group']; track kind) {
+      <button class="name" [attr.data-nav]="kind" [disabled]="nav.length>=48 || kind==='book'&&!books.length" (click)="addItem($any(kind))">＋ {{'studio.'+kind|translate}}</button>
+    }
+  </div>
+  <div class="form">
+    @for (n of ordered; track n.id) {
+      <details class="navItem" [class.nested]="n.parentId" [attr.data-item]="n.kind">
+        <summary>{{n.parentId?'↳ ':''}}{{n.hidden?'◌ ':''}}{{n.label || '…'}} <small>{{'studio.'+n.kind|translate}} </small></summary>
+        <label>{{'studio.label'|translate}}<input maxlength="60" [ngModel]="n.label" (ngModelChange)="item(n.id,{label:$event})"></label>
+        @if(n.kind==='page') {
+          <label>{{'studio.page'|translate}}<select [ngModel]="n.pageId" (ngModelChange)="item(n.id,{pageId:$event,sectionId:undefined})">
+            @for(p of pages;track p.id){<option [value]="p.id">{{p.title}}</option>}
+          </select></label>
+          <label>{{'studio.section'|translate}}<select data-section [ngModel]="n.sectionId" (ngModelChange)="item(n.id,{sectionId:$event})">
+            <option [ngValue]="undefined">{{'studio.top'|translate}}</option>
+            @for(b of sections(n.pageId);track b.id){<option [value]="b.id">{{$index+1}} · {{b.heading||('studio.'+b.kind|translate)}}</option>}
+          </select></label>
+        }
+        @if(n.kind==='book'){
+          <label>{{'studio.pickBook'|translate}}<select [ngModel]="n.bookId" (ngModelChange)="item(n.id,{bookId:$event})">
+            @for(book of books;track book.id){<option [value]="book.id">{{book.title}}</option>}
+          </select></label>
+        }
+        @if(n.kind==='external'){
+          <label>HTTPS<input type="url" maxlength="500" placeholder="https://" [ngModel]="n.url" (ngModelChange)="item(n.id,{url:$event})"></label>
+        }
+        @if(n.kind!=='group' && groups.length){
+          <label>{{'studio.group'|translate}}<select data-parent [ngModel]="n.parentId" (ngModelChange)="item(n.id,{parentId:$event})">
+            <option [ngValue]="undefined">—</option>
+            @for(g of groups;track g.id){<option [value]="g.id">{{g.label}}</option>}
+          </select></label>
+        }
+        <label><input type="checkbox" [ngModel]="n.hidden" (ngModelChange)="item(n.id,{hidden:$event})"> {{'studio.hide'|translate}}</label>
+        <div class="actions">
+          <button (click)="moveItem(n,-1)">↑ {{'books.up'|translate}}</button>
+          <button (click)="moveItem(n,1)">↓ {{'books.down'|translate}}</button>
+          <button class="danger" (click)="removeItem(n.id)">{{'books.remove'|translate}}</button>
+        </div>
+      </details>
+    }
+  </div>
+</div>
+}
