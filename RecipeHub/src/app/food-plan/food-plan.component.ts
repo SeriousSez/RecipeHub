@@ -56,6 +56,7 @@ export class FoodPlanComponent implements OnInit, OnDestroy {
             this.entriesRequest?.unsubscribe();
             this.priceRequest?.unsubscribe();
             this.entries = [];
+            this.showRecipeSelectionModal = false;
             this.weekCostEstimate = null;
         });
         this.setWeekDays();

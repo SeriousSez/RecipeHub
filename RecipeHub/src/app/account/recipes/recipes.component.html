@@ -74,6 +74,7 @@
                         <td class="recipe-description-cell" (click)="openRecipe(recipe)">{{ recipe.description }}</td>
                         <td (click)="openRecipe(recipe)">{{ displayDateOnly(recipe.created) }}</td>
                         <td class="recipe-row-actions">
+                            <app-save-collection [recipeId]="recipe.id" [title]="recipe.title" />
                             <button type="button" class="recipe-edit-button" (click)="$event.stopPropagation(); editRecipe(recipe)" [attr.aria-label]="'recipe.editRecipeAria' | translate" [title]="'recipe.editRecipeAria' | translate"><i class="fas fa-pen" aria-hidden="true"></i></button>
                         </td>
                     </tr>

@@ -1,11 +1,20 @@
 @if (profile) {
 <main class="public-profile-page" [class.theme-midnight]="profile.profileTheme === 'Midnight'" [class.theme-citrus]="profile.profileTheme === 'Citrus'">
     <section class="public-profile-hero">
-        <p class="public-profile-kicker">{{ 'profile.publicKicker' | translate }}</p>
-        <h1>{{ profile.user.firstName }} {{ profile.user.lastName }}</h1>
+        <p class="public-profile-kicker">{{ 'profile.creator' | translate }}</p>
+        <h1>{{ profile.user.firstName || profile.user.lastName ? profile.user.firstName : profile.user.userName }} {{ profile.user.lastName }}</h1>
         <p class="public-profile-username">@{{ profile.user.userName }}</p>
         @if (profile.bio) { <p class="public-profile-bio">{{ profile.bio }}</p> }
     </section>
+    @if (hasBooks) {
+    <section class="public-profile-featured">
+        <div class="public-profile-section-heading">
+            <a [routerLink]="['/@' + profile.user.userName, 'collections']">{{ 'books.allBooks' | translate }} →</a>
+            @if (featured.length) { <h2>{{ 'books.featured' | translate }}</h2> }
+        </div>
+        @if (featured.length) { <app-collection-shelf [books]="featured" /> }
+    </section>
+    }
     <section class="public-profile-featured">
         <div class="public-profile-section-heading">
             <p class="public-profile-kicker">{{ 'profile.featuredLabel' | translate }}</p>
@@ -26,4 +35,4 @@
         } @else { <p class="public-profile-empty">{{ 'profile.noFeaturedRecipes' | translate }}</p> }
     </section>
 </main>
-} @else if (error) { <div class="public-profile-error">{{ error }}</div> }
+} @else if (error) { <div class="public-profile-error">{{ error | translate }}</div> }

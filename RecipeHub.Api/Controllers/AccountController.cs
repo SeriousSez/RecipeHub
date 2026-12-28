@@ -50,10 +50,20 @@ namespace RecipeHub.Api.Controllers
         }
 
         [AllowAnonymous]
+        [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
         [HttpGet("public/{username}")]
         public async Task<IActionResult> GetPublicProfile(string username)
         {
             var profile = await _userService.GetPublicProfile(username);
+            return profile == null ? NotFound() : Ok(profile);
+        }
+
+        [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+        [HttpGet("public-profile")]
+        public async Task<IActionResult> GetOwnProfile()
+        {
+            if (!Guid.TryParse(User.AccountId(), out var id)) return Unauthorized();
+            var profile = await _userService.GetOwnProfile(id);
             return profile == null ? NotFound() : Ok(profile);
         }
 

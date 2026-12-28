@@ -25,12 +25,12 @@ export class ProfileComponent implements OnInit {
     }
 
     ngOnInit(): void {
-        this.userService.getPublicProfile(this.username).subscribe({
+        this.userService.getOwnProfile().subscribe({
             next: profile => {
                 this.publicProfile = profile;
                 this.featuredRecipeIds = profile.featuredRecipes.map(recipe => recipe.id);
             },
-            error: () => this.error = 'Unable to load your public profile.'
+            error: () => this.error = 'profile.loadError'
         });
         this.recipeService.getRecipesByCreator(this.username).subscribe(recipes => this.profileRecipes = recipes);
     }
@@ -64,7 +64,7 @@ export class ProfileComponent implements OnInit {
             },
             error: () => {
                 this.isSavingPublicProfile = false;
-                this.error = 'Unable to save your public profile.';
+                this.error = 'profile.saveError';
             }
         });
     }

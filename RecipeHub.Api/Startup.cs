@@ -106,6 +106,7 @@ namespace RecipeHub
                     }));
             });
 
+            services.AddScoped<CollectionReader>();
             services.AddScoped<IUserRepository, UserRepository>();
             services.AddScoped<IPublicProfileRepository, PublicProfileRepository>();
             services.AddScoped<IRecipeRepository, RecipeRepository>();

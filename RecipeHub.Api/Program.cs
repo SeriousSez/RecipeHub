@@ -94,7 +94,7 @@ namespace RecipeHub
             {
                 if (context.Database.GetPendingMigrations().Any(m =>
                     string.CompareOrdinal(m, Infrastructure.Migrations.AddShoppingSync.MigrationId) >= 0))
-                    throw new InvalidOperationException("Apply the reviewed shopping migrations explicitly.");
+                    throw new InvalidOperationException("Apply the reviewed database migrations explicitly.");
                 context.Database.Migrate();
             }
             else if (context.Database.GetPendingMigrations().Any())

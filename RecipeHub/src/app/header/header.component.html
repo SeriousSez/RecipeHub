@@ -49,6 +49,7 @@
           <span class="user-email">{{ email }}</span>
         </button>
         <ul class="dropdown-menu dropdown-menu-end text-small" aria-labelledby="profileDropdown">
+          <li><a class="dropdown-item" routerLink="/collections" (click)="closeProfileMenu()">{{ 'books.mine' | translate }}</a></li>
           <li><a class="dropdown-item" routerLink="account/profile" (click)="closeProfileMenu()">{{ 'nav.profile' | translate }}</a></li>
           <li><a class="dropdown-item" routerLink="account/recipes" (click)="closeProfileMenu()">{{ 'nav.myRecipes' | translate }}</a></li>
           <li><a class="dropdown-item" routerLink="account/settings" (click)="closeProfileMenu()">{{ 'nav.settings' | translate }}</a></li>

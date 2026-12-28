@@ -95,6 +95,13 @@ namespace RecipeHub.ApplicationService.Services
             return response;
         }
 
+        public async Task<PublicProfileResponse> GetOwnProfile(Guid id)
+        {
+            var user = await _userRepository.GetByUserId(id);
+            if (user == null) return null;
+            return await BuildPublicProfileResponse(user, await GetPublicProfile(user, persistDefault: false));
+        }
+
         public async Task<PublicProfileResponse> GetPublicProfile(string username)
         {
             var user = await _userRepository.GetByUserName(username);

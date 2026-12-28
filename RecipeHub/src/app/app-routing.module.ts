@@ -1,5 +1,5 @@
 import { NgModule } from '@angular/core';
-import { RouterModule, Routes } from '@angular/router';
+import { RouterModule, Routes, UrlMatcher, UrlSegment } from '@angular/router';
 import { LoginComponent } from './login/login.component';
 import { RegistrationComponent } from './registration/registration.component';
 import { HomeComponent } from './home/home.component';
@@ -15,7 +15,21 @@ import { PublicProfileComponent } from './public-profile/public-profile.componen
 import { FoodPlanComponent } from './food-plan/food-plan.component';
 import { RecipeGeneratePreviewComponent } from './recipe/generate-preview/recipe-generate-preview.component';
 
+export const handleMatcher: UrlMatcher = segments => {
+  const handle = segments[0]?.path;
+  return handle?.startsWith('@') && handle.length > 1
+    ? { consumed: [segments[0]], posParams: { username: new UrlSegment(handle.slice(1), {}) } }
+    : null;
+};
+
+const cookbook = () => import('./collections/cookbook.component').then(m => m.CookbookComponent);
 const routes: Routes = [
+  { path: 'collections', canActivate: [AuthGuard], loadComponent: () => import('./collections/workspace.component').then(m => m.WorkspaceComponent) },
+  { matcher: handleMatcher, children: [
+    { path: '', pathMatch: 'full', component: PublicProfileComponent },
+    { path: 'collections', pathMatch: 'full', loadComponent: cookbook },
+    { path: 'collections/:slug', loadComponent: cookbook }
+  ] },
   { path: '', component: HomeComponent },
   { path: 'account', loadChildren: () => import('./account/account.module').then(m => m.AccountModule), canActivate: [AuthGuard] },
   { path: 'dashboard', loadChildren: () => import('./dashboard/dashboard.module').then(m => m.DashboardModule), canActivate: [AuthGuard, AdminGuard] },

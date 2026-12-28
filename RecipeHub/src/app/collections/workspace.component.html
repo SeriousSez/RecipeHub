@@ -1,0 +1,141 @@
+<section class="workspace">
+  <header>
+    <div>
+      <p class="label">{{ 'books.library' | translate }}</p>
+      <h1>{{ (draft ? (editing ? 'books.edit' : 'books.create') : 'books.mine') | translate }}</h1>
+    </div>
+    @if (!draft) {
+      <div class="bar">
+        <a routerLink="/account/profile">{{ 'books.feature' | translate }}</a>
+        <button class="primary" type="button" [disabled]="busy" (click)="create()">+ {{ 'books.create' | translate }}</button>
+      </div>
+    } @else {
+      <button type="button" [disabled]="busy" (click)="reset()">{{ 'books.cancel' | translate }}</button>
+    }
+  </header>
+  @if (message) { <p role="status">{{ message | translate }}</p> }
+  @if (error) { <p class="alert alert-danger" role="alert">{{ error | translate }}</p> }
+  @if (draft; as form) {
+    <form (ngSubmit)="save()" #editor="ngForm">
+      <fieldset [disabled]="busy">
+        <div class="columns">
+          <section class="panel">
+            <h2>{{ 'books.details' | translate }}</h2>
+            <label>{{ 'books.title' | translate }}
+              <input name="title" [(ngModel)]="form.title" (ngModelChange)="updateTitle($event)" maxlength="100" required>
+            </label>
+            <label>{{ 'books.url' | translate }}
+              <input name="slug" [(ngModel)]="form.slug" (input)="customSlug = true" maxlength="80" required pattern="[a-z0-9]+(-[a-z0-9]+)*">
+            </label>
+            <small>/&#64;{{ owner }}/collections/{{ form.slug }}</small>
+            <small>{{ 'books.slug' | translate }}</small>
+            <label>{{ 'books.description' | translate }}
+              <textarea rows="2" name="description" maxlength="400" [(ngModel)]="form.description"></textarea>
+            </label>
+            <label>{{ 'books.intro' | translate }}
+              <textarea rows="3" name="intro" maxlength="3000" [(ngModel)]="form.introduction"></textarea>
+            </label>
+            <label>{{ 'books.visibility' | translate }}
+              <select name="visibility" [(ngModel)]="form.visibility">
+                @for (mode of ['private','unlisted','public']; track mode) {
+                  <option [value]="mode">{{ 'books.' + mode | translate }}</option>
+                }
+              </select>
+            </label>
+            <small>{{ 'books.' + form.visibility + 'Hint' | translate }}</small>
+            <label>{{ 'books.cover' | translate }}
+              <input type="file" accept="image/jpeg,image/png" #file [disabled]="reading" (change)="changeCover(file.files?.[0]); file.value = ''">
+            </label>
+            <small>{{ 'books.image' | translate }}</small>
+            @if (preview) {
+              <img class="preview" [src]="preview" [alt]="'books.cover' | translate">
+              <button type="button" (click)="clearCover()">{{ 'books.clear' | translate }}</button>
+            }
+          </section>
+          <div class="stack">
+            <section class="panel">
+              <h2>{{ 'books.order' | translate }} · {{ ordered.length }}</h2>
+              <small>{{ 'books.orderHint' | translate }}</small>
+              <ol aria-live="polite">
+                @for (item of ordered; track item.id; let i = $index) {
+                  <li draggable="true" (dragstart)="dragged = i" (dragend)="dragged = -1"
+                      (dragover)="$event.preventDefault()" (drop)="$event.preventDefault(); move(dragged, i)">
+                    <span aria-hidden="true">⠿</span>
+                    <div class="name">{{ i + 1 }}. {{ item.title }} <small>&#64;{{ item.creator }}</small></div>
+                    <button type="button" [disabled]="$first" [attr.aria-label]="('books.up' | translate) + ' ' + item.title" (click)="move(i,i-1)">↑</button>
+                    <button type="button" [disabled]="$last" [attr.aria-label]="('books.down' | translate) + ' ' + item.title" (click)="move(i,i+1)">↓</button>
+                    <button type="button" [attr.aria-label]="('books.remove' | translate) + ' ' + item.title" (click)="ordered.splice(i,1)">×</button>
+                  </li>
+                }
+              </ol>
+            </section>
+            <section class="panel">
+              <h2>{{ 'books.addRecipes' | translate }}</h2>
+              <div class="filters">
+                <input type="search" name="search" [(ngModel)]="search" maxlength="100" (ngModelChange)="find()" (keydown.enter)="$event.preventDefault()"
+                    [attr.aria-label]="'books.search' | translate" [placeholder]="'books.search' | translate">
+                <select name="scope" [(ngModel)]="scope" (ngModelChange)="find()" [attr.aria-label]="'books.filter' | translate">
+                  @for (value of ['all','mine','others']; track value) {
+                    <option [value]="value">{{ 'books.scope' + value | translate }}</option>
+                  }
+                </select>
+              </div>
+              <div class="matches">
+                @for (item of results; track item.id) {
+                  <label class="match">
+                    <input type="checkbox" [checked]="selected.has(item.id) || contains(item.id)" [disabled]="contains(item.id)" (change)="toggle(item)">
+                    <app-recipe-image [src]="item.hasPhoto ? api.photo(item.id) : ''" [alt]="item.title" />
+                    <span>{{ item.title }}<small>&#64;{{ item.creator }}</small></span>
+                  </label>
+                }
+                @if (finding) { <p role="status">{{ 'recipe.loading' | translate }}</p> }
+                @else if (!results.length) { <p>{{ 'books.none' | translate }}</p> }
+                @else if (more) { <button type="button" (click)="find(true)">{{ 'books.more' | translate }}</button> }
+              </div>
+              <button class="primary" type="button" [disabled]="!selected.size" (click)="add()">{{ 'books.add' | translate }} ({{ selected.size }})</button>
+            </section>
+          </div>
+        </div>
+        @if (editing) {
+          <div class="bar danger">
+            @if (!confirming) { <button type="button" (click)="confirming = true">{{ 'books.delete' | translate }}</button> }
+            @else {
+              <strong>{{ 'books.confirm' | translate }}</strong>
+              <button type="button" (click)="remove()">{{ 'books.delete' | translate }}</button>
+              <button type="button" (click)="confirming = false">{{ 'books.cancel' | translate }}</button>
+            }
+          </div>
+        }
+        <div class="bar footer">
+          @if (error) { <span class="text-danger">{{ error | translate }}</span> }
+          @if (selected.size) { <span>{{ 'books.pending' | translate }}</span> }
+          <button type="button" (click)="reset()">{{ 'books.cancel' | translate }}</button>
+          <button class="primary" type="submit" [disabled]="editor.invalid || reading || !!selected.size">{{ 'books.save' | translate }}</button>
+        </div>
+      </fieldset>
+    </form>
+  } @else {
+    <div class="library">
+      @for (book of books; track book.id) {
+        <article class="panel">
+          @if (book.visibility !== 'private' && api.cover(book)) {
+            <app-recipe-image class="thumb" [src]="api.cover(book)" [alt]="book.title" />
+          }
+          <p class="label">{{ 'books.' + book.visibility | translate }} · {{ book.recipeCount }} {{ (book.recipeCount === 1 ? 'books.one' : 'books.many') | translate }}</p>
+          <h2>{{ book.title }}</h2>
+          <p>{{ book.description }}</p>
+          <small>{{ 'books.created' | translate }} {{ book.createdUtc | date:'dd/MM/yyyy' }} · {{ 'books.modified' | translate }} {{ book.modifiedUtc | date:'dd/MM/yyyy' }}</small>
+          <div class="bar">
+            <button type="button" class="primary" [disabled]="busy" (click)="open(book)">{{ 'books.edit' | translate }}</button>
+            <button type="button" [disabled]="busy" (click)="open(book,true)">{{ 'books.copy' | translate }}</button>
+            @if (book.visibility !== 'private') {
+              <a [routerLink]="['/@' + owner,'collections',book.slug]">{{ 'books.view' | translate }}</a>
+            }
+          </div>
+        </article>
+      } @empty {
+        @if (!busy && !error) { <p class="panel">{{ 'books.start' | translate }}</p> }
+      }
+    </div>
+  }
+</section>

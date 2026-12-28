@@ -1289,6 +1289,52 @@ namespace RecipeHub.Infrastructure.Migrations
                     b.HasOne("RecipeHub.Domain.Entities.Grocery.ShoppingList", null).WithMany()
                         .HasForeignKey("ListId").OnDelete(DeleteBehavior.Cascade).IsRequired();
                 });
+
+            modelBuilder.Entity("RecipeHub.Domain.Entities.RecipeCollection", b =>
+                {
+                    b.Property<Guid>("Id").ValueGeneratedOnAdd().HasColumnType("char(36)");
+                    b.Property<string>("OwnerId").IsRequired().HasColumnType("varchar(255)");
+                    b.Property<string>("Title").IsRequired().HasMaxLength(100).HasColumnType("varchar(100)");
+                    b.Property<string>("Slug").IsRequired().HasMaxLength(80).HasColumnType("varchar(80)");
+                    b.Property<string>("Description").IsRequired().HasMaxLength(400).HasColumnType("varchar(400)");
+                    b.Property<string>("Introduction").IsRequired().HasColumnType("text");
+                    b.Property<string>("Visibility").IsRequired().HasMaxLength(10).HasColumnType("varchar(10)");
+                    b.Property<byte[]>("Cover").HasColumnType("mediumblob");
+                    b.Property<int?>("FeaturedPosition").HasColumnType("int");
+                    b.Property<DateTime>("CreatedUtc").HasColumnType("datetime(6)");
+                    b.Property<DateTime>("ModifiedUtc").HasColumnType("datetime(6)");
+                    b.Property<Guid>("Version").IsConcurrencyToken().HasColumnType("char(36)");
+                    b.HasKey("Id");
+                    b.HasIndex("OwnerId", "Slug").IsUnique();
+                    b.ToTable("RecipeCollections");
+                    b.HasOne("RecipeHub.Domain.Entities.User", "Owner").WithMany()
+                        .HasForeignKey("OwnerId").OnDelete(DeleteBehavior.Cascade).IsRequired();
+                });
+
+            modelBuilder.Entity("RecipeHub.Domain.Entities.CollectionRecipe", b =>
+                {
+                    b.Property<Guid>("CollectionId").HasColumnType("char(36)");
+                    b.Property<Guid>("RecipeId").HasColumnType("char(36)");
+                    b.Property<int>("Position").HasColumnType("int");
+                    b.HasKey("CollectionId", "RecipeId");
+                    b.HasIndex("CollectionId", "Position");
+                    b.HasIndex("RecipeId");
+                    b.ToTable("CollectionRecipes");
+                    b.HasOne("RecipeHub.Domain.Entities.RecipeCollection", null).WithMany("Entries")
+                        .HasForeignKey("CollectionId").OnDelete(DeleteBehavior.Cascade).IsRequired();
+                    b.HasOne("RecipeHub.Domain.Entities.Recipe.Recipe", "Recipe").WithMany()
+                        .HasForeignKey("RecipeId").OnDelete(DeleteBehavior.Cascade).IsRequired();
+                });
+
+            modelBuilder.Entity("RecipeHub.Domain.Entities.PrivateRecipe", b =>
+                {
+                    b.Property<Guid>("RecipeId").HasColumnType("char(36)");
+                    b.HasKey("RecipeId");
+                    b.ToTable("PrivateRecipes");
+                    b.HasOne("RecipeHub.Domain.Entities.Recipe.Recipe", null).WithOne()
+                        .HasForeignKey("RecipeHub.Domain.Entities.PrivateRecipe", "RecipeId")
+                        .OnDelete(DeleteBehavior.Cascade).IsRequired();
+                });
 #pragma warning restore 612, 618
         }
     }

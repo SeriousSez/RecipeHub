@@ -1,0 +1,121 @@
+COLLECTIONS1 local validation · selected result lines
+
+prod
+                      | Initial total       |   1.36 MB |               245.47 kB
+Application bundle generation complete. [14.735 seconds] - 2026-12-28T19:29:49.404Z
+
+TranslationTests
+Passed!  - Failed:     0, Passed:    85, Skipped:     0, Total:    85, Duration: 7 s - RecipeHub.TranslationTests.dll (net8.0)
+
+AiTests
+Passed!  - Failed:     0, Passed:    27, Skipped:     0, Total:    27, Duration: 344 ms - RecipeHub.AiTests.dll (net8.0)
+
+karma
+TOTAL: 108 SUCCESS
+                                                              | Initial total                                              |   6.14 MB
+Application bundle generation complete. [5.998 seconds] - 2026-12-28T19:30:11.532Z
+
+mysql
+fresh passed with 39 migrations
+upgrade passed with 39 migrations
+
+books-final
+PASS empty loopback MySQL 8.4.13
+PASS owner endpoints require a session
+PASS normalized slug collision, invalid path, markup and duplicate entries rejected
+PASS foreign read, write, append, delete and feature denied
+PASS non-photo, truncated JPEG and oversized uploads refused
+PASS configurable owner quota enforced
+PASS recipe quota covers creation and append
+PASS public cover decoded and re-encoded with no-store
+PASS anonymous projection is minimal and attributes original creator
+PASS stored Danish title without changing author
+PASS owner-scoped slugs and private multi-membership without copies
+PASS idempotent save and stale editor protection
+PASS published recipe caches primed
+PASS privacy change removes card, photo and count across owners
+PASS withdrawal hides cached detail, catalogue, selector and planner membership
+PASS restoring publication restores membership
+PASS creator deletes source via recipe API
+PASS recipe deletion cascades links only
+PASS collection deletion keeps all source recipes
+PASS unlisted only by link, recipe order retained
+PASS private book and cover inaccessible by previous URL
+PASS owner planner source returns ordered live IDs only
+PASS valid PNG normalized and empty page returned
+PASS removing a cover revokes its previous URL
+PASS hidden profile still editable and directory hidden
+PASS public features selected and reordered
+PASS legacy profile fields preserved
+PASS creator search and ownership filter
+PASS planner retains creator, original yield, nutrition and requested servings
+PASS logical backup, restore and ordered data equality in second database
+
+grocery-final
+PASS empty loopback MySQL 8.4.13
+PASS Production refuses pending releases and leaves history untouched
+PASS EF snapshot matches the integrated MySQL design model
+PASS partial DDL not stamped, existing plan intact
+PASS populated downgrade blocked for ShoppingLists
+PASS populated downgrade blocked for ShoppingPreferences
+PASS empty sync downgrade
+PASS full exported SQL batch creates nine InnoDB tables and exactly four history entries
+PASS upgrade, rollback, re-upgrade preserve existing data
+PASS five owner/list cascades and unique operation, snapshot and digest indexes
+PASS clean Production gate preserves history-only migration
+PASS shared concurrent daily quota, unset allowance fails closed
+PASS monthly ceiling includes retries and failed daily reservation rolled back
+PASS anonymous preference read and save denied
+PASS saved shopping location survives another login and ignores client owner
+PASS owner-only preference removal
+PASS strict CORS preflight, no-store, initial ETag and 304 without creating a list
+PASS legacy routes retired and private location lookup requires bearer
+PASS disabled sync rejects reads and writes
+PASS disabled sync keeps versioned pantry available
+PASS anonymous reads, writes and preview denied
+PASS conditional writes required and negative quantity rejected
+PASS simultaneous duplicate, lost acknowledgement and payload mismatch
+PASS client owner ignored and cross-user edits, transfers and pantry access denied
+PASS concurrent edits return a single winner
+PASS concurrent adds and disjoint retry
+PASS malformed pantry rolls transfer back
+PASS transfer exactly once with tombstone
+PASS two API processes preserve concurrent settings, preference and stock
+PASS stale pantry replacement blocked
+PASS pantry accepts only the version read by the caller
+PASS transfer multiple matching contributions
+PASS purchases add to stock and incompatible units remain separate
+PASS empty settings sibling cannot hide stock
+PASS ambiguous populated pantry documents blocked
+PASS explicit import, legitimate duplicates, receipt and content replay
+PASS preview scales to grams, checks owner and requires explicit confirmation
+PASS location changes invalidate reviewed basket
+PASS manual food plan edit invalidates pending review
+PASS simultaneous confirmations and recovery produce 28 private entries, one grocery line and one owner receipt
+PASS duplicate week and operation mutation blocked
+PASS failed insert after grocery write rolls back entire confirmation
+PASS same operation recovers after failure and replaces exactly once
+PASS rename retains ownership by subject on both processes
+PASS lockout blocks readback and retries
+PASS password reset invalidates other process immediately after commit
+PASS revocation blocks pending writes, preference reads and replays
+PASS deleted subject cannot re-create owned data
+PASS populated downgrade refused, data and migration history intact
+PASS logical backup, restore and ordered data equality in second database
+
+ui
+PASS cookbook-desktop-en
+PASS profile-desktop-en
+PASS shelf-desktop-en
+PASS slow-sundays-desktop-en
+PASS garden-bowl-desktop-en
+HTTP 404 /collections/public/anna/no-such-book
+PASS cookbook-mobile-da
+PASS list-mobile-da
+PASS profile-mobile-da
+HTTP 404 /collections/public/anna/no-such-book
+PASS workspace-desktop-en
+PASS meal-picker-desktop-en
+PASS profile-editor-desktop-en
+PASS editor-mobile-da
+PASS owner CRUD, drag, keyboard, copy, save, profile editor and planner

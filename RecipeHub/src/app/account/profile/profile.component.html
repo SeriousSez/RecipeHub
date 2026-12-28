@@ -47,11 +47,12 @@
                         {{ 'profile.savePublicProfile' | translate }}
                     </button>
                     @if (profileSaved) { <span class="account-alert-success">{{ 'profile.saved' | translate }}</span> }
-                    @if (error) { <span class="account-alert-error">{{ error }}</span> }
+                    @if (error) { <span class="account-alert-error">{{ error | translate }}</span> }
                 </div>
             </form>
+            <app-featured-editor />
             } @else if (error) {
-            <div class="account-alert-error" role="alert">{{ error }}</div>
+            <div class="account-alert-error" role="alert">{{ error | translate }}</div>
             } @else {
             <div class="profile-loading" role="status"><span class="spinner-border" aria-hidden="true"></span></div>
             }

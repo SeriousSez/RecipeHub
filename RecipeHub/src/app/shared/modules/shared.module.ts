@@ -3,6 +3,9 @@
 // importing them individually results in: Type xxx is part of the declarations of 2 modules: ... Please consider moving to a higher module...
 // https://github.com/angular/angular/issues/10646  
 
+import { RouterModule } from '@angular/router';
+import { SaveCollectionComponent } from '../../collections/save-collection.component';
+import { CollectionShelfComponent } from '../../collections/collection-shelf.component';
 import { NgModule } from '@angular/core';
 import { CommonModule } from '@angular/common';
 
@@ -28,6 +31,8 @@ import { BasketComponent } from '../deals/basket.component';
 
 @NgModule({
   declarations: [
+    SaveCollectionComponent,
+    CollectionShelfComponent,
     LocationComponent,
     BasketComponent,
     Focus,
@@ -44,6 +49,7 @@ import { BasketComponent } from '../deals/basket.component';
     RecipeImageComponent
   ],
   imports: [
+    RouterModule,
     CommonModule,
     FormsModule,
     ReactiveFormsModule,
@@ -52,6 +58,8 @@ import { BasketComponent } from '../deals/basket.component';
     TranslateModule
   ],
   exports: [
+    SaveCollectionComponent,
+    CollectionShelfComponent,
     LocationComponent,
     BasketComponent,
     Focus,

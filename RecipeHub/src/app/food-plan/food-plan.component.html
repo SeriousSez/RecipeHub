@@ -152,5 +152,5 @@
         </article>
     </section>
 
-    <app-recipe-selection-modal [visible]="showRecipeSelectionModal" [recipes]="recipes" [loading]="loadingRecipes" [failed]="recipesFailed" (retry)="loadRecipes()" [selectedRecipeId]="draft.recipeId" (selected)="selectPlanRecipe($event)" (closed)="closeRecipeSelectionModal()"></app-recipe-selection-modal>
+    <app-recipe-selection-modal [allowCollections]="true" [visible]="showRecipeSelectionModal" [recipes]="recipes" [loading]="loadingRecipes" [failed]="recipesFailed" (retry)="loadRecipes()" [selectedRecipeId]="draft.recipeId" (selected)="selectPlanRecipe($event)" (closed)="closeRecipeSelectionModal()"></app-recipe-selection-modal>
 </main>

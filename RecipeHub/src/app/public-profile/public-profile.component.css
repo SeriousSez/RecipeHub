@@ -58,6 +58,16 @@
     padding: 1.5rem;
 }
 
+.public-profile-section-heading a {
+    float: right;
+    color: inherit;
+    text-underline-offset: .25em;
+}
+.public-profile-section-heading { display: flow-root; }
+@media(max-width:600px) {
+    .public-profile-section-heading a { float:none; display:block; margin-bottom:.75rem; }
+}
+
 .public-profile-section-heading h2 {
     margin: 0;
     color: #172033;

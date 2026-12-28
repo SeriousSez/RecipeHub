@@ -365,7 +365,7 @@ namespace RecipeHub.Api.Controllers
             var cacheKey = $"recipes:get:{title?.Trim().ToLowerInvariant()}:{creator?.Trim().ToLowerInvariant()}:v{cacheVersion}";
             if (_memoryCache.TryGetValue(cacheKey, out RecipeResponse cachedRecipe))
             {
-                return new OkObjectResult(cachedRecipe);
+                return await _context.Recipes.AnyAsync(r => r.Id == cachedRecipe.Id) ? Ok(cachedRecipe) : NotFound();
             }
 
             var recipe = await _recipeService.Get(title, creator);
@@ -445,7 +445,7 @@ namespace RecipeHub.Api.Controllers
             var cacheVersion = GetRecipeCacheVersion();
             var cacheKey = $"recipes:getbyid:{id}:v{cacheVersion}";
             if (_memoryCache.TryGetValue(cacheKey, out RecipeResponse cachedRecipe))
-                return cachedRecipe;
+                return await _context.Recipes.AnyAsync(r => r.Id == cachedRecipe.Id) ? cachedRecipe : null;
 
             RecipeResponse recipe;
             if (Guid.TryParse(id, out var recipeId))
@@ -482,7 +482,7 @@ namespace RecipeHub.Api.Controllers
                     TriggerBackgroundRefresh(cacheKey, async service => (await service.GetAll(creator)).ToList());
                 }
 
-                return new OkObjectResult(cachedRecipes.Data.Select(WithImageLink));
+                return Ok((await PublishedOnly(cachedRecipes.Data)).Select(WithImageLink));
             }
 
             var recipes = (await _recipeService.GetAll(creator)).ToList();
@@ -553,9 +553,10 @@ namespace RecipeHub.Api.Controllers
             }
 
             // A selector should never queue generation for an entire catalogue.
+            var visible = await PublishedOnly(cachedRecipes.Data);
             var localized = await _recipeTranslationService.GetAvailableStoredTranslationsAsync(
-                cachedRecipes.Data, RecipeLanguages.Normalize(language), includeFallbacks: true);
-            return Ok(cachedRecipes.Data.Select(recipe => WithImageLink(localized[recipe.Id] with { Portions = recipe.Portions })).ToList());
+                visible, RecipeLanguages.Normalize(language), includeFallbacks: true);
+            return Ok(visible.Select(recipe => WithImageLink(localized[recipe.Id] with { Portions = recipe.Portions })).ToList());
         }
 
         [AllowAnonymous]
@@ -581,7 +582,9 @@ namespace RecipeHub.Api.Controllers
                 pageSize = pageSize < 1 ? 9 : pageSize;
 
                 var pagedCacheKey = $"recipes:paged:{HttpContext?.Request.Host}:{GetRecipeCacheVersion()}:{page}:{pageSize}:{search}:{category}:{tag}:{sortBy}:{ascending}:{creator}:{favoriteIds}:{language}:{canBeFrozen}";
-                if (_memoryCache.TryGetValue(pagedCacheKey, out RecipePagedResponse cachedPage))
+                // A cached page also contains derived categories, tags and counts.
+                if (_memoryCache.TryGetValue(pagedCacheKey, out RecipePagedResponse cachedPage)
+                    && !await _context.PrivateRecipes.AnyAsync())
                     return Ok(cachedPage);
 
                 var allRecipes = await GetAllRecipesCachedAsync();
@@ -984,6 +987,14 @@ namespace RecipeHub.Api.Controllers
             }
         }
 
+        // Cache entries can outlive a publication change on another worker.
+        // Query only withdrawal IDs and never mutate the shared source list.
+        private async Task<List<RecipeResponse>> PublishedOnly(List<RecipeResponse> cached)
+        {
+            var withdrawn = (await _context.PrivateRecipes.Select(p => p.RecipeId).ToListAsync()).ToHashSet();
+            return withdrawn.Count == 0 ? cached : cached.Where(r => !withdrawn.Contains(r.Id)).ToList();
+        }
+
         private string AllRecipesCacheKey() => $"recipes:getall:v{GetRecipeCacheVersion()}";
 
         private async Task<List<RecipeResponse>> GetAllRecipesCachedAsync()
@@ -996,7 +1007,7 @@ namespace RecipeHub.Api.Controllers
                     TriggerBackgroundRefresh(cacheKey, async service => (await service.GetAll()).ToList());
                 }
 
-                return cachedRecipes.Data;
+                return await PublishedOnly(cachedRecipes.Data);
             }
 
             var recipes = (await _recipeService.GetAll()).ToList();

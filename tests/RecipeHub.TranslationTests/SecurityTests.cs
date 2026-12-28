@@ -128,6 +128,8 @@ public class SecurityTests : IAsyncLifetime
     {
         var allowed = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
+            "GET collections/public/{username}", "GET collections/public/{username}/{slug}",
+            "GET collections/public/{username}/{slug}/cover",
             "GET api/health/ping", "POST account/create", "GET account/public/{username}",
             "POST auth/login", "POST auth/forgotpassword", "POST auth/resetpassword", "GET auth/confirmemail",
             "POST auth/resendconfirmation", "POST grocery/nearbyoffers", "GET ingredient/getall",
@@ -145,7 +147,8 @@ public class SecurityTests : IAsyncLifetime
             if (route.Metadata.GetMetadata<IAllowAnonymous>() != null)
                 Assert.True(allowed.Remove($"{verb} {path}"), $"Unexpected public endpoint {verb} {path}");
             else
-                await Status(Unauthorized, "/" + path.Replace("{id}", Guid.NewGuid().ToString()), method: verb);
+                await Status(Unauthorized, "/" + path.Replace("{id}", Guid.NewGuid().ToString())
+                    .Replace("{id:guid}", Guid.NewGuid().ToString()).Replace("{recipeId:guid}", Guid.NewGuid().ToString()), method: verb);
         }
         Assert.Empty(allowed);
     }

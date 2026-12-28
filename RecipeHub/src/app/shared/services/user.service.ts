@@ -161,6 +161,10 @@ export class UserService extends BaseService {
     return this.http.post<{ message: string }>(this.baseUrl + '/auth/resendconfirmation', { email });
   }
 
+  getOwnProfile(): Observable<PublicProfile> {
+    return this.http.get<PublicProfile>(this.baseUrl + '/account/public-profile');
+  }
+
   getPublicProfile(username: string): Observable<PublicProfile> {
     return this.http.get<PublicProfile>(this.baseUrl + `/account/public/${encodeURIComponent(username)}`);
   }

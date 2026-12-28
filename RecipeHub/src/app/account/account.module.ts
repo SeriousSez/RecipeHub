@@ -1,3 +1,4 @@
+import { FeaturedEditorComponent } from '../collections/featured-editor.component';
 import { NgModule } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule, ReactiveFormsModule } from '@angular/forms';
@@ -15,6 +16,7 @@ import { SettingsComponent } from './settings/settings.component';
     SettingsComponent
   ],
   imports: [
+    FeaturedEditorComponent,
     CommonModule,
     FormsModule,
     ReactiveFormsModule,

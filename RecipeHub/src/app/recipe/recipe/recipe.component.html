@@ -74,6 +74,7 @@
             </div>
 
             <div *ngIf="status" class="recipe-detail-actions" data-guide-target="recipe-detail-actions">
+                <app-save-collection [recipeId]="recipe.id" [title]="recipe.title" />
                 <button type="button" class="recipe-detail-icon-button" (click)="shareRecipe()" [attr.aria-label]="'recipe.shareRecipeAria' | translate" [title]="'recipe.shareRecipeAria' | translate">
                     <i class="fas fa-share-alt" aria-hidden="true"></i>
                 </button>

@@ -2,6 +2,7 @@
 <div class="card-group">
   @for (recipe of recipes; track recipe.id) {
   <article class="recipe-card" [class.is-selected]="isRecipeSelected(recipe)">
+    <app-save-collection style="position:absolute;left:.85rem;top:.85rem;z-index:3" [recipeId]="recipe.id" [title]="recipe.title" />
     <button class="recipe-select" type="button" (click)="$event.stopPropagation(); selectRecipe.emit(recipe)" [attr.aria-pressed]="isRecipeSelected(recipe)">
       <i [ngClass]="isRecipeSelected(recipe) ? 'fas fa-check-square' : 'far fa-square'"></i>
     </button>

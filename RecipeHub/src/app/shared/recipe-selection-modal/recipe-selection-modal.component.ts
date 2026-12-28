@@ -1,4 +1,6 @@
-import { Component, EventEmitter, Input, Output } from '@angular/core';
+import { CollectionService, CollectionSummary } from '../../collections/collection.service';
+import { Subscription } from 'rxjs';
+import { Component, EventEmitter, Input, Output, SimpleChanges, inject } from '@angular/core';
 import { Recipe } from 'src/app/recipe/models/recipe.interface';
 import { getTaxonomyValueLabel } from 'src/app/recipe/models/recipe-taxonomy';
 import { TranslateService } from '@ngx-translate/core';
@@ -10,6 +12,49 @@ import { TranslateService } from '@ngx-translate/core';
     standalone: false
 })
 export class RecipeSelectionModalComponent {
+    @Input() allowCollections = false;
+    private api = inject(CollectionService);
+    private listRequest?: Subscription;
+    private bookRequest?: Subscription;
+    books: CollectionSummary[] = [];
+    collectionId = '';
+    sourceIds: string[] = [];
+    sourceFailed = false;
+    sourceLoading = false;
+
+    ngOnChanges(changes: SimpleChanges) {
+        if (!changes['visible'] || !this.allowCollections) return;
+        this.listRequest?.unsubscribe();
+        this.changeSource('');
+        this.books = [];
+        if (this.visible) {
+            this.listRequest = this.api.mine().subscribe({
+                next: books => this.books = books, error: () => this.sourceFailed = true
+            });
+        }
+    }
+
+    ngOnDestroy() {
+        this.listRequest?.unsubscribe();
+        this.bookRequest?.unsubscribe();
+    }
+
+    changeSource(id: string) {
+        this.bookRequest?.unsubscribe();
+        this.collectionId = id;
+        this.sourceIds = [];
+        this.sourceFailed = false;
+        this.sourceLoading = !!id;
+        if (!id) return;
+        this.bookRequest = this.api.recipeIds(id).subscribe({
+            next: ids => {
+                this.sourceIds = ids;
+                this.sourceLoading = false;
+            },
+            error: () => { this.sourceFailed = true; this.sourceLoading = false; }
+        });
+    }
+
     @Input() visible = false;
     @Input() recipes: Recipe[] = [];
     @Input() selectedRecipeId = '';
@@ -26,9 +71,14 @@ export class RecipeSelectionModalComponent {
 
     public get filteredRecipes(): Recipe[] {
         const query = this.searchTerm.trim().toLowerCase();
-        if (!query) return this.recipes;
-
-        return this.recipes.filter(recipe =>
+        let source = this.recipes;
+        if (this.collectionId) {
+            // Keep the planner's full localized recipe objects and batch yields.
+            const byId = new Map(this.recipes.map(recipe => [recipe.id, recipe]));
+            source = this.sourceIds.map(id => byId.get(id)).filter((r): r is Recipe => !!r);
+        }
+        if (!query) return source;
+        return source.filter(recipe =>
             [recipe.title, recipe.description, recipe.creator]
                 .some(value => value?.toLowerCase().includes(query)));
     }

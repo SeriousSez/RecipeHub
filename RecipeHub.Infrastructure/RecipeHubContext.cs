@@ -37,6 +37,9 @@ namespace RecipeHub.Infrastructure
         public DbSet<PublicProfile> PublicProfiles { get; set; }
         public DbSet<RecipeTranslation> RecipeTranslations { get; set; }
 
+        public DbSet<RecipeCollection> RecipeCollections { get; set; }
+        public DbSet<CollectionRecipe> CollectionRecipes { get; set; }
+        public DbSet<PrivateRecipe> PrivateRecipes { get; set; }
         public DbSet<Recipe> Recipes { get; set; }
         public DbSet<RecipeIngredient> RecipeIngredients { get; set; }
         public DbSet<RecipeRating> RecipeRatings { get; set; }
@@ -72,6 +75,37 @@ namespace RecipeHub.Infrastructure
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
             base.OnModelCreating(modelBuilder);
+
+            modelBuilder.Entity<RecipeCollection>(b =>
+            {
+                b.HasOne(x => x.Owner).WithMany().HasForeignKey(x => x.OwnerId).IsRequired();
+                b.HasIndex(x => new { x.OwnerId, x.Slug }).IsUnique();
+                b.Property(x => x.Title).IsRequired().HasMaxLength(100);
+                b.Property(x => x.Slug).IsRequired().HasMaxLength(80);
+                b.Property(x => x.Description).IsRequired().HasMaxLength(400);
+                b.Property(x => x.Introduction).IsRequired().HasColumnType("text");
+                b.Property(x => x.Visibility).IsRequired().HasMaxLength(10);
+                b.Property(x => x.Cover).HasColumnType("mediumblob");
+                b.Property(x => x.Version).IsConcurrencyToken();
+            });
+            modelBuilder.Entity<CollectionRecipe>(b =>
+            {
+                b.HasKey(x => new { x.CollectionId, x.RecipeId });
+                b.HasIndex(x => new { x.CollectionId, x.Position });
+                b.HasOne<RecipeCollection>().WithMany(x => x.Entries).HasForeignKey(x => x.CollectionId);
+                b.HasOne(x => x.Recipe).WithMany().HasForeignKey(x => x.RecipeId);
+            });
+            modelBuilder.Entity<PrivateRecipe>(b =>
+            {
+                b.HasKey(x => x.RecipeId);
+                b.HasOne<Recipe>().WithOne().HasForeignKey<PrivateRecipe>(x => x.RecipeId);
+            });
+            // Apply the same rule to required dependents, including queries without Include.
+            modelBuilder.Entity<Recipe>().HasQueryFilter(r => !PrivateRecipes.Any(p => p.RecipeId == r.Id));
+            modelBuilder.Entity<PlannedRecipe>().HasQueryFilter(r => !PrivateRecipes.Any(p => p.RecipeId == r.RecipeId));
+            modelBuilder.Entity<RecipeRating>().HasQueryFilter(r => !PrivateRecipes.Any(p => p.RecipeId == r.RecipeId));
+            modelBuilder.Entity<RecipeTranslation>().HasQueryFilter(r => !PrivateRecipes.Any(p => p.RecipeId == r.RecipeId));
+            modelBuilder.Entity<CollectionRecipe>().HasQueryFilter(r => !PrivateRecipes.Any(p => p.RecipeId == r.RecipeId));
 
             modelBuilder.Entity<WeeklyMeal>(b =>
             {

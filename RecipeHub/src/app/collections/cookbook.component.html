@@ -1,0 +1,54 @@
+<div class="paper">
+  @if (page; as detail) {
+    @let book = detail.collection;
+    <header class="spread" [class.plain]="!api.cover(book)">
+      @if (api.cover(book)) { <app-recipe-image [src]="api.cover(book)" [alt]="book.title" /> }
+      <div class="opening">
+        <a class="byline" [routerLink]="['/@' + book.owner, 'collections']">{{ 'books.by' | translate }} &#64;{{ book.owner }}</a>
+        <h1>{{ book.title }}</h1>
+        @if (book.description) { <p>{{ book.description }}</p> }
+        <div class="actions">
+          <button type="button" class="share" (click)="share()">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <path d="M12 16V3m-5 5 5-5 5 5M5 12H3v9h18v-9h-2"/>
+            </svg>
+            {{ (copied ? 'books.copied' : 'books.share') | translate }}
+          </button>
+          <a [routerLink]="['/@' + book.owner]">{{ 'books.profile' | translate }}</a>
+        </div>
+        @if (manual) { <input readonly [value]="manual" (focus)="$event.target.select()" [attr.aria-label]="'books.share' | translate"> }
+        @if (book.visibility === 'unlisted') { <small>{{ 'books.unlistedHint' | translate }}</small> }
+      </div>
+    </header>
+    @if (detail.introduction) { <p class="intro">{{ detail.introduction }}</p> }
+    <div class="rule">
+      <h2>{{ book.recipeCount }} {{ (book.recipeCount === 1 ? 'books.one' : 'books.many') | translate }}</h2>
+      <div class="actions">
+        <button type="button" [attr.aria-pressed]="!list" (click)="list = false">{{ 'books.grid' | translate }}</button>
+        <button type="button" [attr.aria-pressed]="list" (click)="list = true">{{ 'books.list' | translate }}</button>
+      </div>
+    </div>
+    <div class="recipes" [class.rows]="list">
+      @for (recipe of detail.blocks[0].recipes; track recipe.id) {
+        <article>
+          <a class="dish" [routerLink]="['/recipe', utility.toRecipeKey(recipe.id, recipe.title)]">
+            <app-recipe-image [src]="recipe.hasPhoto ? api.photo(recipe.id) : ''" [alt]="recipe.title" />
+            <div>
+              <h3>{{ recipe.title }}</h3>
+              <span>{{ 'books.recipeBy' | translate }} &#64;{{ recipe.creator }}</span>
+            </div>
+          </a>
+          <app-save-collection [recipeId]="recipe.id" [title]="recipe.title" />
+        </article>
+      } @empty { <p role="status">{{ 'books.empty' | translate }}</p> }
+    </div>
+  } @else if (books) {
+    <a class="byline" [routerLink]="['/@' + owner]">&#64;{{ owner }}</a>
+    <h1>{{ 'books.shelf' | translate }}</h1>
+    <app-collection-shelf [books]="books" />
+    @if (!books.length) { <p role="status">{{ 'books.noPublic' | translate }}</p> }
+  } @else if (failed) {
+    <h1>{{ 'books.notFound' | translate }}</h1>
+    <a routerLink="/recipes">{{ 'nav.recipes' | translate }}</a>
+  } @else { <p role="status">{{ 'recipe.loading' | translate }}</p> }
+</div>

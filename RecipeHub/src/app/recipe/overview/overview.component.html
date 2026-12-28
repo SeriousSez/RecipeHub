@@ -313,7 +313,7 @@
                 <input class="form-check-input me-1 cursor-pointer recipe-selection-checkbox" type="checkbox" (click)="toggleRecipeSelected(recipe)">
               </th>
               <td class="cursor-pointer" (click)="openRecipe(recipe)">
-                {{recipe.title}}
+                {{recipe.title}} <app-save-collection [recipeId]="recipe.id" [title]="recipe.title" />
                 <div class="recipe-list-nutrition" *ngIf="getNutritionHighlights(recipe).length > 0">
                   <span *ngFor="let highlight of getNutritionHighlights(recipe)">
                     <strong *ngIf="highlight.value != null">{{ highlight.value | number:'1.0-2':locale }} {{ highlight.unit }}</strong>

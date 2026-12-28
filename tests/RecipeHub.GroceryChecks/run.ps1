@@ -1,4 +1,4 @@
-param([switch]$Serve)
+param([switch]$Serve, [switch]$Collections)
 $ErrorActionPreference = 'Stop'
 $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
 dotnet build $PSScriptRoot -c Release -p:NuGetAudit=false -v:q
@@ -15,10 +15,12 @@ try {
         if (!$LASTEXITCODE) { break }
         Start-Sleep 1
     }
-    $options = if ($Serve) { '--serve' }
+    $options = @()
+    if ($Serve) { $options += '--serve' }
+    if ($Collections) { $options += '--collections' }
     $stop = Join-Path $PSScriptRoot 'bin/Release/net8.0/stop.fixture'
     if (Test-Path -LiteralPath $stop) { Remove-Item -LiteralPath $stop }
-    dotnet "$PSScriptRoot/bin/Release/net8.0/RecipeHub.GroceryChecks.dll" $options
+    dotnet "$PSScriptRoot/bin/Release/net8.0/RecipeHub.GroceryChecks.dll" @options
     if ($LASTEXITCODE) { throw 'MySQL/API checks failed' }
     if (!$Serve) {
         $rehearsal = @'

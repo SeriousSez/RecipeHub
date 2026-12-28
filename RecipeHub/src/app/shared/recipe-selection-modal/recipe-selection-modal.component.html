@@ -12,6 +12,14 @@
         </button>
     </header>
 
+    @if (allowCollections && books.length) {
+        <select class="form-select source" [ngModel]="collectionId" (ngModelChange)="changeSource($event)"
+            [attr.aria-label]="'books.mine' | translate">
+            <option value="">{{ 'books.scopeall' | translate }}</option>
+            @for (book of books; track book.id) { <option [value]="book.id">{{ book.title }}</option> }
+        </select>
+    }
+    @if (sourceFailed) { <span role="alert" class="source">{{ 'books.failed' | translate }}</span> }
     <div class="recipe-selection-toolbar app-search-control">
         <i class="fas fa-search" aria-hidden="true"></i>
         <input type="search" [(ngModel)]="searchTerm" [placeholder]="'recipe.searchPlaceholder' | translate" [attr.aria-label]="'recipe.searchPlaceholder' | translate" autocomplete="off">
@@ -29,6 +37,8 @@
         {{ 'recipe.unableToLoad' | translate }}
         <button class="btn btn-outline-secondary" type="button" (click)="retry.emit()">{{ 'reliability.retry' | translate }}</button>
     </div>
+    } @else if (sourceLoading) {
+        <p role="status" class="source">{{ 'recipe.loading' | translate }}</p>
     } @else if (!loading || recipes.length) {
     <div class="recipe-selection-grid" *ngIf="filteredRecipes.length > 0; else noRecipes">
         <button type="button" class="recipe-selection-card" *ngFor="let recipe of filteredRecipes; trackBy: trackRecipe" [class.is-selected]="recipe.id === selectedRecipeId" [class.is-loading]="loading && recipe.id === selectedRecipeId" [disabled]="loading" (click)="chooseRecipe(recipe)">

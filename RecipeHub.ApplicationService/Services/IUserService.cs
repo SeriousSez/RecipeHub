@@ -25,6 +25,7 @@ namespace RecipeHub.ApplicationService.Services
         List<string> GetRoles();
         Task AddRoleToUser(UserResponse user);
         Task<PublicProfileResponse> GetPublicProfile(string username);
+        Task<PublicProfileResponse> GetOwnProfile(Guid id);
         Task<PublicProfileResponse> UpdatePublicProfile(PublicProfileUpdateViewModel model);
     }
 }
