@@ -10,10 +10,6 @@ on:
         description: Full master commit SHA approved by the owner after backup and rollback checks
         required: true
         type: string
-      complete_web:
-        description: Finish only the verified web package for the already installed c9b52e1 API
-        type: boolean
-        default: false
       maintenance_only:
         description: Take API offline for manual database work. No migration or deployment.
         type: boolean
@@ -41,7 +37,7 @@ jobs:
   maintenance:
     if: >-
       github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' &&
-      !inputs.complete_web && inputs.maintenance_only && inputs.approved_revision == github.sha
+      inputs.maintenance_only && inputs.approved_revision == github.sha
     environment: production
     runs-on: windows-latest
     steps:
@@ -248,7 +244,7 @@ jobs:
     needs: [detect-changes, build-api, build-web]
     if: >-
       github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' &&
-      !inputs.complete_web && !inputs.maintenance_only && inputs.approved_revision == github.sha &&
+      !inputs.maintenance_only && inputs.approved_revision == github.sha &&
       needs.build-web.result == 'success' && needs.build-api.result == 'success'
 
     steps:
@@ -727,7 +723,7 @@ jobs:
     needs: [detect-changes, build-web, deploy-api]
     if: >-
       github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' &&
-      !inputs.complete_web && !inputs.maintenance_only && inputs.approved_revision == github.sha &&
+      !inputs.maintenance_only && inputs.approved_revision == github.sha &&
       needs.build-web.result == 'success' && needs.deploy-api.result == 'success'
 
     steps:
@@ -736,170 +732,6 @@ jobs:
         with:
           name: web-dist
           path: ${{ env.ANGULAR_DIST_PATH }}/
-
-      - name: Deploy Angular using FTPS
-        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
-        with:
-          protocol: ftps
-          port: 21
-          security: strict
-          server: ${{ secrets.FTP_SERVER }}
-          username: ${{ secrets.FTP_USERNAME }}
-          password: ${{ secrets.FTP_PASSWORD }}
-          local-dir: ${{ env.ANGULAR_DIST_PATH }}/
-          server-dir: /recipes/
-          dangerous-clean-slate: false
-
-      - name: Health check Web
-        shell: pwsh
-        run: |
-          if ([string]::IsNullOrWhiteSpace($env:WEB_HEALTH_URL)) {
-            Write-Error "WEB_HEALTH_URL is not set"
-          }
-          Write-Host "Waiting 5 seconds for Web to start..."
-          Start-Sleep -Seconds 5
-
-          $retries = 5
-          for ($i=1; $i -le $retries; $i++) {
-            try {
-              $index = Get-Content (Join-Path $env:ANGULAR_DIST_PATH 'index.html') -Raw
-              $assets = [regex]::Matches($index, '(?:src|href)="([\w.-]+\.(?:css|js))"')
-              if (!$assets.Count) { throw "No application assets in web artifact." }
-              foreach ($file in @('index.html') + @($assets | ForEach-Object { $_.Groups[1].Value })) {
-                $url = if ($file -eq 'index.html') { [uri]$env:WEB_HEALTH_URL } else { [uri]::new([uri]$env:WEB_HEALTH_URL, $file) }
-                $resp = Invoke-WebRequest -TimeoutSec 20 -Uri $url -MaximumRedirection 0 -Headers @{ 'Cache-Control' = 'no-cache' }
-                $expected = (Get-FileHash (Join-Path $env:ANGULAR_DIST_PATH $file)).Hash
-                $resp.RawContentStream.Position = 0
-                $actual = (Get-FileHash -InputStream $resp.RawContentStream).Hash
-                if ($resp.StatusCode -ne 200 -or $actual -ne $expected) { throw "Hosted file mismatch for $file" }
-              }
-              Write-Host "Web index and entry assets match the release artifact."
-              exit 0
-            } catch {
-              Write-Host "Attempt $i failed: $_"
-              if ($i -eq $retries) { throw }
-              Start-Sleep -Seconds 5
-            }
-          }
-
-  complete-web:
-    environment: production
-    runs-on: windows-latest
-    needs: [detect-changes, build-api, build-web]
-    if: >-
-      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' &&
-      inputs.complete_web && !inputs.maintenance_only && inputs.approved_revision == github.sha &&
-      needs.build-web.result == 'success' && needs.build-api.result == 'success'
-    steps:
-      - name: Require only this workflow to differ from the installed application
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          $uri = "$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY/commits"
-          $headers = @{ Authorization = "Bearer $env:GH_TOKEN" }
-          $commit = Invoke-RestMethod "$uri/master" -Headers $headers
-          if ($commit.sha -cne $env:GITHUB_SHA -or $commit.parents.Count -ne 1 -or
-              $commit.parents[0].sha -cne 'c9b52e1d1496e70f4ea9ad21daac9e1eef63521c' -or
-              $commit.files.Count -ne 1 -or $commit.files[0].filename -cne '.github/workflows/deploy-to-simply.yml') {
-            throw 'Unexpected revision or changes beyond the release workflow.'
-          }
-
-      - name: Download Web artifact
-        uses: actions/download-artifact@v4
-        with:
-          name: web-dist
-          path: ${{ env.ANGULAR_DIST_PATH }}/
-
-      - name: Require the exact 37 files qualified for run 52404047606
-        shell: pwsh
-        run: |
-          $root = (Resolve-Path $env:ANGULAR_DIST_PATH).Path
-          [string[]]$names = Get-ChildItem $root -File -Recurse -Force | ForEach-Object {
-            [IO.Path]::GetRelativePath($root, $_.FullName).Replace('\','/')
-          }
-          [Array]::Sort($names, [StringComparer]::Ordinal)
-          $manifest = foreach ($name in $names) {
-            "$name $((Get-FileHash -LiteralPath (Join-Path $root $name)).Hash.ToLowerInvariant())"
-          }
-          $bytes = [Text.Encoding]::UTF8.GetBytes(($manifest -join "`n") + "`n")
-          $hash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).ToLowerInvariant()
-          if ($names.Count -ne 37 -or $hash -cne '495f6c018e8814479281e46e9f1bcce7aa0363affec5a7f049674a2b35919ba5') {
-            throw 'The web package differs from the original release.'
-          }
-
-      - name: Verify read-only API compatibility before releasing the web app
-        shell: pwsh
-        run: |
-          $api = ([uri]$env:API_HEALTH_URL).GetLeftPart([UriPartial]::Authority)
-          $origin = ([uri]$env:WEB_HEALTH_URL).GetLeftPart([UriPartial]::Authority)
-          function Read-RecipeHubResponse([string]$path) {
-            $response = Invoke-WebRequest "$api$path" -Headers @{ Origin = $origin } -TimeoutSec 30 -MaximumRedirection 0
-            if ($response.StatusCode -ne 200 -or $response.Headers['Access-Control-Allow-Origin'] -notcontains $origin) {
-              throw "Unexpected API response or missing web origin."
-            }
-            return $response
-          }
-          $metadata = '/.well-known/oauth-protected-resource/mcp'
-          $resource = (Read-RecipeHubResponse $metadata).Content | ConvertFrom-Json
-          $server = (Read-RecipeHubResponse '/.well-known/oauth-authorization-server').Content | ConvertFrom-Json
-          $init = Invoke-WebRequest "$api/mcp" -Method Post -ContentType 'application/json' -TimeoutSec 20 -MaximumRedirection 0 -SkipHttpErrorCheck -Body '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}'
-          if ($resource.resource -ne "$api/mcp" -or $resource.authorization_servers -notcontains $api -or
-              $server.issuer -ne $api -or !$server.client_id_metadata_document_supported -or
-              $server.code_challenge_methods_supported -notcontains 'S256' -or $init.StatusCode -ne 401 -or
-              "$($init.Headers['WWW-Authenticate'])" -notlike "*$api$metadata*") {
-            throw 'Unexpected desktop discovery or OAuth challenge.'
-          }
-          foreach ($route in '/assistant','/dashboard/getusers','/account/getsettings','/foodplan','/grocery/list','/grocery/preferences') {
-            $challenge = Invoke-WebRequest "$api$route" -Headers @{ Origin = $origin } -TimeoutSec 20 -MaximumRedirection 0 -SkipHttpErrorCheck
-            if ($challenge.StatusCode -ne 401 -or $challenge.Headers['Access-Control-Allow-Origin'] -notcontains $origin) {
-              throw "Expected a bearer challenge with CORS on $route."
-            }
-          }
-          # Only use endpoints that read stored translations without queuing generation.
-          $catalogue = @((Read-RecipeHubResponse '/recipe/getall').Content | ConvertFrom-Json)
-          if (!$catalogue.Count) { throw "Empty catalogue." }
-          $photoIds = @($catalogue | Where-Object { $_.image } | ForEach-Object { $_.id })
-          foreach ($language in 'English','Danish') {
-            $result = Read-RecipeHubResponse "/recipe/getallwithingredients?language=$language"
-            $items = @($result.Content | ConvertFrom-Json)
-            if (!$items.Count -or (Compare-Object @($catalogue.id) @($items.id)) -or
-                ($items | Where-Object { !$_.title -or $null -eq $_.ingredients })) {
-              throw "Unexpected $language recipe selector payload."
-            }
-            # Authored instructions may contain embedded images. Check the selector photos directly.
-            foreach ($item in $items) {
-              if ($null -eq $item.image -and $item.id -notin $photoIds) { continue }
-              $prefix = [regex]::Escape("$api/recipe/image/$($item.id)?v=")
-              if ([string]$item.image.url -cnotmatch "^$prefix[0-9]+$") {
-                throw "Invalid $language selector photo URL."
-              }
-            }
-          }
-          $groups = $catalogue | Group-Object { $_.id.Substring(0,8) } | Sort-Object Count -Descending
-          $group = $groups | Select-Object -First 1
-          $matchesForPrefix = @((Read-RecipeHubResponse "/recipe/legacy/$($group.Name)").Content | ConvertFrom-Json)
-          if (!$matchesForPrefix.Count -or (Compare-Object @($group.Group.id) @($matchesForPrefix.id))) {
-            throw "Legacy recipe lookup failed."
-          }
-          $photo = $catalogue | Where-Object { $_.image.url } | Select-Object -First 1
-          if ($photo) {
-            $path = "/recipe/image/$($photo.id)"
-            if (!$photo.image.url.StartsWith("$api${path}?v=")) { throw "Invalid versioned image URL." }
-            $image = Read-RecipeHubResponse ([uri]$photo.image.url).PathAndQuery
-            if (($image.Headers['Content-Type'] -join ',') -notlike 'image/*' -or
-                ($image.Headers['Cache-Control'] -join ',').Trim() -ine 'no-store' -or !$image.RawContentLength) {
-              throw "Recipe image content or caching failed."
-            }
-          }
-
-      - name: Confirm the installed API before web transfer
-        shell: pwsh
-        run: |
-          $response = Invoke-WebRequest $env:API_HEALTH_URL -TimeoutSec 15 -MaximumRedirection 0 -Headers @{ 'Cache-Control' = 'no-cache' }
-          if ($response.StatusCode -ne 200 -or ($response.Content | ConvertFrom-Json).revision -cne 'c9b52e1d1496e70f4ea9ad21daac9e1eef63521c') {
-            throw 'The expected API is not online.'
-          }
 
       - name: Deploy Angular using FTPS
         uses: SamKirkland/FTP-Deploy-Action@v4.3.5
