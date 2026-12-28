@@ -1,3 +1,5 @@
+using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using RecipeHub.ApplicationService.Services;
 using RecipeHub.Domain.Models;
@@ -6,6 +8,7 @@ using System.Threading.Tasks;
 namespace RecipeHub.Api.Controllers
 {
     [Route("[controller]")]
+    [EnableRateLimiting("AccountAccess")]
     public class AuthController : Controller
     {
         private readonly IAuthService _authService;
@@ -16,6 +19,7 @@ namespace RecipeHub.Api.Controllers
         }
 
         // POST api/auth/login
+        [AllowAnonymous]
         [HttpPost("login")]
         public async Task<IActionResult> Login([FromBody] CredentialsViewModel credentials)
         {
@@ -26,7 +30,7 @@ namespace RecipeHub.Api.Controllers
 
             var response = await _authService.Login(credentials);
             if (response == null)
-                return BadRequest(("Login Failure", "Invalid username or password.", ModelState));
+                return Unauthorized(new { code = "invalid_credentials" });
 
             if (!response.EmailConfirmed)
                 return StatusCode(403, new
@@ -40,6 +44,7 @@ namespace RecipeHub.Api.Controllers
             return new OkObjectResult(response);
         }
 
+        [AllowAnonymous]
         [HttpPost("forgotpassword")]
         public async Task<IActionResult> ForgotPassword([FromBody] ForgotPasswordViewModel model)
         {
@@ -48,13 +53,13 @@ namespace RecipeHub.Api.Controllers
                 return BadRequest(ModelState);
             }
 
+            if (string.IsNullOrWhiteSpace(model?.Email)) return BadRequest();
             var response = await _authService.GeneratePasswordResetToken(model);
-            if (!response.Success)
-                return StatusCode(503, response);
 
             return new OkObjectResult(response);
         }
 
+        [AllowAnonymous]
         [HttpPost("resetpassword")]
         public async Task<IActionResult> ResetPassword([FromBody] ResetPasswordViewModel model)
         {
@@ -63,13 +68,16 @@ namespace RecipeHub.Api.Controllers
                 return BadRequest(ModelState);
             }
 
+            if (string.IsNullOrWhiteSpace(model?.Email) || string.IsNullOrWhiteSpace(model.Token) ||
+                string.IsNullOrEmpty(model.Password)) return BadRequest();
             var result = await _authService.ResetPassword(model);
             if (result.Succeeded == false)
-                return BadRequest(result.Errors);
+                return BadRequest("Invalid or expired link.");
 
             return new OkResult();
         }
 
+        [AllowAnonymous]
         [HttpGet("confirmemail")]
         public async Task<IActionResult> ConfirmEmail(string userId, string token)
         {
@@ -78,29 +86,20 @@ namespace RecipeHub.Api.Controllers
 
             var result = await _authService.ConfirmEmail(userId, token);
             if (!result.Succeeded)
-                return BadRequest(result.Errors);
+                return BadRequest("Invalid or expired link.");
 
             return Ok();
         }
 
+        [AllowAnonymous]
         [HttpPost("resendconfirmation")]
         public async Task<IActionResult> ResendConfirmation([FromBody] ForgotPasswordViewModel model)
         {
             if (!ModelState.IsValid || string.IsNullOrWhiteSpace(model?.Email))
                 return BadRequest(ModelState);
 
-            var result = await _authService.SendEmailConfirmation(model.Email);
-            if (!result.Succeeded)
-                return StatusCode(503, new
-                {
-                    Code = "confirmation_email_unavailable",
-                    Message = "We could not send the confirmation email. Please try again later."
-                });
-
-            return Ok(new
-            {
-                Message = "A new confirmation email has been sent."
-            });
+            await _authService.SendEmailConfirmation(model.Email);
+            return Ok(new { Message = "If the account needs confirmation, an email has been requested." });
         }
     }
 }

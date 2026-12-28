@@ -11,7 +11,7 @@ namespace RecipeHub.ApplicationService.Services
     public interface IUserService
     {
         Task<IdentityResult> Create(RegistrationViewModel model);
-        Task<UserResponse> Update(UserUpdateViewModel model);
+        Task<UserResponse> Update(Guid accountId, UserUpdateViewModel model);
         Task<IdentityResult> Delete(UserResponse model);
         Task<UserResponse> Get(Guid id);
         Task<User> GetEntity(Guid id);

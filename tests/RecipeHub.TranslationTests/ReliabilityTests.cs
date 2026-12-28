@@ -35,13 +35,7 @@ public class ReliabilityTests
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Production" });
         builder.Configuration.Sources.Clear();
-        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string>
-        {
-            ["JWTSettings:securityKey"] = Guid.NewGuid().ToString("N"),
-            ["JWTSettings:validIssuer"] = "isolated",
-            ["JWTSettings:validAudience"] = "isolated",
-            ["JWTSettings:expiryInMinutes"] = "5"
-        });
+        TestJwt.Configure(builder.Configuration);
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         var startup = new Startup(builder.Configuration);
         startup.ConfigureServices(builder.Services);

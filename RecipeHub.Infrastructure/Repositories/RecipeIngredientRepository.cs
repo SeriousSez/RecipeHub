@@ -15,7 +15,7 @@ namespace RecipeHub.Infrastructure.Repositories
 
         public async Task<RecipeIngredient> GetFull(Guid id)
         {
-            var recipeIngredient = await _context.RecipeIngredients.Include(r => r.Ingredient).Include(r => r.Recipe).FirstOrDefaultAsync(r => r.Id == id);
+            var recipeIngredient = await _context.RecipeIngredients.Include(r => r.Ingredient).Include(r => r.Recipe).ThenInclude(r => r.Creator).FirstOrDefaultAsync(r => r.Id == id);
             return recipeIngredient;
         }
 

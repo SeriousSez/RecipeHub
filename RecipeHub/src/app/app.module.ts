@@ -1,8 +1,9 @@
+import { sessionInterceptor } from './shared/services/session.interceptor';
 import { NgModule } from '@angular/core';
 import { BrowserModule } from '@angular/platform-browser';
 import { FormsModule, ReactiveFormsModule } from '@angular/forms';
 import { AppRoutingModule } from './app-routing.module';
-import { HttpClient, provideHttpClient, withInterceptorsFromDi } from '@angular/common/http';
+import { HttpClient, provideHttpClient, withInterceptors, withInterceptorsFromDi } from '@angular/common/http';
 
 import { AppComponent } from './app.component';
 import { HomeComponent } from './home/home.component';
@@ -21,7 +22,7 @@ import { MobileHeaderComponent } from './header/mobile-header/mobile-header.comp
 import { FooterComponent } from './footer/footer.component';
 import { MobileFooterComponent } from './footer/mobile-footer/mobile-footer.component';
 import { GroceryModule } from './grocery/grocery.module';
-import { JwtModule } from '@auth0/angular-jwt';
+import { JwtHelperService } from '@auth0/angular-jwt';
 import { FridgesComponent } from './fridges/fridges.component';
 import { ForgotPasswordComponent } from './forgot-password/forgot-password.component';
 import { ResetPasswordComponent } from './reset-password/reset-password.component';
@@ -34,10 +35,6 @@ import { provideTranslateHttpLoader } from '@ngx-translate/http-loader';
 import { FoodPlanComponent } from './food-plan/food-plan.component';
 import { FoodPlanService } from './food-plan/food-plan.service';
 import { GuideComponent } from './guide/guide.component';
-
-export function tokenGetter() {
-  return localStorage.getItem("token");
-}
 
 @NgModule({
   declarations: [
@@ -63,13 +60,6 @@ export function tokenGetter() {
     FormsModule,
     ReactiveFormsModule,
     AppRoutingModule,
-    JwtModule.forRoot({
-      config: {
-        tokenGetter: tokenGetter,
-        allowedDomains: ["localhost:5001"],
-        disallowedRoutes: []
-      }
-    }),
     AccountModule,
     DashboardModule,
     RecipeModule,
@@ -78,6 +68,6 @@ export function tokenGetter() {
     AngularEditorModule,
     TranslateModule.forRoot({
       fallbackLang: 'en'
-    })], providers: [HttpClient, ConfigService, UserService, FridgeService, FoodPlanService, provideHttpClient(withInterceptorsFromDi()), provideTranslateHttpLoader({ prefix: './assets/i18n/', suffix: '.json' })]
+    })], providers: [{ provide: JwtHelperService, useFactory: () => new JwtHelperService() }, HttpClient, ConfigService, UserService, FridgeService, FoodPlanService, provideHttpClient(withInterceptors([sessionInterceptor]), withInterceptorsFromDi()), provideTranslateHttpLoader({ prefix: './assets/i18n/', suffix: '.json' })]
 })
 export class AppModule { }

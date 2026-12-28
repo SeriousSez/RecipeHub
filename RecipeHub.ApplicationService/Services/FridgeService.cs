@@ -31,9 +31,10 @@ namespace RecipeHub.ApplicationService.Services
             return _mapper.Map<ICollection<FridgeResponse>>(fridges);
         }
 
-        public async Task Add(FridgeModel model)
+        public async Task Add(FridgeModel model, User owner)
         {
             var entity = _mapper.Map<Domain.Entities.Fridge.Fridge>(model);
+            entity.User = owner;
 
             await _fridgeRepository.Create(entity);
         }

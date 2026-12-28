@@ -28,7 +28,8 @@ using RecipeHub.Infrastructure.Repositories.Plan;
 using System;
 using System.Data.Common;
 using System.IO;
-using System.Text;
+using Microsoft.AspNetCore.Authorization;
+using RecipeHub.Api.Security;
 using RecipeHub.Api.Services;
 using RecipeHub.Api.Converters;
 using System.Threading.RateLimiting;
@@ -38,8 +39,6 @@ namespace RecipeHub
     public class Startup
     {
         private const string CorsPolicyName = "AllowOrigin";
-        private const string SecretKey = "iNivDmHLpUA223sqsfhqGbMRdRj1PVkH";
-        private readonly SymmetricSecurityKey _signinKey = new SymmetricSecurityKey(Encoding.ASCII.GetBytes(SecretKey));
 
         public Startup(IConfiguration configuration)
         {
@@ -65,6 +64,14 @@ namespace RecipeHub
             services.AddRateLimiter(options =>
             {
                 options.RejectionStatusCode = 429;
+                options.AddPolicy("AccountAccess", context => RateLimitPartition.GetFixedWindowLimiter(
+                    context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                    _ => new FixedWindowRateLimiterOptions
+                    {
+                        PermitLimit = 20,
+                        Window = TimeSpan.FromMinutes(1),
+                        QueueLimit = 0
+                    }));
                 options.AddPolicy("GroceryOffers", context => RateLimitPartition.GetFixedWindowLimiter(
                     context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
                     _ => new FixedWindowRateLimiterOptions
@@ -209,39 +216,41 @@ namespace RecipeHub
                     .AllowCredentials());
             });
 
-            // Fixed: Use "JWTSettings" to match appsettings.json (all caps)
-            var jwtSettings = Configuration.GetSection("JWTSettings");
-
-            // Add null checks to prevent crashes
-            var validIssuer = jwtSettings.GetSection("validIssuer").Value ?? "RecipeHub";
-            var validAudience = jwtSettings.GetSection("validAudience").Value ?? "http://localhost:44366/";
-            var securityKey = jwtSettings.GetSection("securityKey").Value ?? SecretKey;
-
-            services.AddAuthentication(opt =>
+            var keys = new JwtKeyRing(Configuration);
+            services.AddSingleton(keys);
+            services.AddIdentity<User, IdentityRole>().AddEntityFrameworkStores<RecipeHubContext>().AddDefaultTokenProviders();
+            services.AddAuthentication(options =>
             {
-                opt.DefaultAuthenticateScheme = JwtBearerDefaults.AuthenticationScheme;
-                opt.DefaultChallengeScheme = JwtBearerDefaults.AuthenticationScheme;
+                options.DefaultAuthenticateScheme = JwtBearerDefaults.AuthenticationScheme;
+                options.DefaultChallengeScheme = JwtBearerDefaults.AuthenticationScheme;
+                options.DefaultForbidScheme = JwtBearerDefaults.AuthenticationScheme;
             }).AddJwtBearer(options =>
             {
+                options.MapInboundClaims = false;
+                options.IncludeErrorDetails = false;
                 options.TokenValidationParameters = new TokenValidationParameters
                 {
+                    RequireSignedTokens = true,
+                    RequireExpirationTime = true,
                     ValidateIssuer = true,
                     ValidateAudience = true,
-                    ValidateLifetime = false,
+                    IgnoreTrailingSlashWhenValidatingAudience = false,
+                    ValidateLifetime = true,
+                    ClockSkew = TimeSpan.Zero,
                     ValidateIssuerSigningKey = true,
-                    ValidIssuer = validIssuer,
-                    ValidAudience = validAudience,
-                    IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(securityKey))
+                    ValidIssuer = keys.Issuer,
+                    ValidAudience = keys.Audience,
+                    ValidAlgorithms = new[] { SecurityAlgorithms.HmacSha256 },
+                    TryAllIssuerSigningKeys = false,
+                    IssuerSigningKeyResolver = (_, _, kid, _) => keys.Resolve(kid)
                 };
-
-                // Allow authorization header in CORS
-                options.Events = new JwtBearerEvents
-                {
-                    OnMessageReceived = _ => System.Threading.Tasks.Task.CompletedTask
-                };
+                options.Events = new JwtBearerEvents { OnTokenValidated = BearerIdentity.ValidateAsync };
             });
-
-            services.AddIdentity<User, IdentityRole>().AddEntityFrameworkStores<RecipeHubContext>().AddDefaultTokenProviders();
+            services.AddAuthorization(options =>
+            {
+                options.FallbackPolicy = new AuthorizationPolicyBuilder(JwtBearerDefaults.AuthenticationScheme)
+                    .RequireAuthenticatedUser().Build();
+            });
             services.Configure<DataProtectionTokenProviderOptions>(opt => opt.TokenLifespan = TimeSpan.FromHours(2));
 
             services.Configure<IdentityOptions>(options =>
@@ -256,9 +265,9 @@ namespace RecipeHub
 
                 options.User.RequireUniqueEmail = true;
 
-                //options.Lockout.AllowedForNewUsers = true;
-                //options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(2);
-                //options.Lockout.MaxFailedAccessAttempts = 3;
+                options.Lockout.AllowedForNewUsers = true;
+                options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(5);
+                options.Lockout.MaxFailedAccessAttempts = 5;
             });
 
             services.AddControllers().AddJsonOptions(options =>
@@ -371,7 +380,7 @@ namespace RecipeHub
             app.UseEndpoints(endpoints =>
             {
                 endpoints.MapControllers();
-                endpoints.MapSwagger();
+                if (env.IsDevelopment()) endpoints.MapSwagger();
             });
 
             // Run startup data seeding only in development

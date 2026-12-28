@@ -1,3 +1,5 @@
+using Microsoft.AspNetCore.RateLimiting;
+using RecipeHub.Api.Security;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.Logging;
@@ -13,6 +15,7 @@ using System.Threading.Tasks;
 namespace RecipeHub.Api.Controllers
 {
     [ApiController]
+    [Authorize(AuthenticationSchemes = "Bearer")]
     [Route("[controller]")]
     public class AccountController : Controller
     {
@@ -37,7 +40,9 @@ namespace RecipeHub.Api.Controllers
                 return BadRequest(ModelState);
             }
 
-            var user = await _userService.GetByUserName(userName);
+            if (!string.Equals(userName, User.Identity.Name, StringComparison.OrdinalIgnoreCase))
+                return Forbid();
+            var user = await _userService.GetByUserId(Guid.Parse(User.AccountId()));
             if (user == null)
                 return new NotFoundResult();
 
@@ -59,14 +64,15 @@ namespace RecipeHub.Api.Controllers
             if (!ModelState.IsValid)
                 return BadRequest(ModelState);
 
-            var currentUser = await _userService.GetByEmail(User.Identity?.Name);
-            if (currentUser == null || currentUser.Id != model.UserId)
+            if (model == null || !User.Owns(model.UserId))
                 return Forbid();
 
             var profile = await _userService.UpdatePublicProfile(model);
             return profile == null ? NotFound() : Ok(profile);
         }
 
+        [AllowAnonymous]
+        [EnableRateLimiting("AccountAccess")]
         [HttpPost("create")]
         public async Task<IActionResult> Create([FromBody] RegistrationViewModel model)
         {
@@ -75,8 +81,11 @@ namespace RecipeHub.Api.Controllers
                 return BadRequest(ModelState);
             }
 
-            if (string.IsNullOrWhiteSpace(model.Role))
-                model.Role = "User";
+            if (string.IsNullOrWhiteSpace(model?.Username) || string.IsNullOrWhiteSpace(model.Email) ||
+                string.IsNullOrEmpty(model.Password)) return BadRequest();
+
+            // Only the admin dashboard can provision another role.
+            model.Role = "User";
 
             try
             {
@@ -127,7 +136,12 @@ namespace RecipeHub.Api.Controllers
                 return BadRequest(ModelState);
             }
 
-            var user = await _userService.Update(model);
+            if (model == null) return BadRequest();
+            if (!string.Equals(model.OldUsername, User.Identity.Name, StringComparison.OrdinalIgnoreCase) ||
+                (!string.IsNullOrEmpty(model.Role) && !User.IsInRole(model.Role)))
+                return Forbid();
+
+            var user = await _userService.Update(Guid.Parse(User.AccountId()), model);
             if (user == null)
                 return BadRequest("Failed to upgrade user!");
 
@@ -144,6 +158,7 @@ namespace RecipeHub.Api.Controllers
                 return BadRequest(ModelState);
             }
 
+            if (!User.Owns(userId)) return Forbid();
             var settings = await _userService.GetSettings(userId);
             if (settings == null)
                 return new NotFoundResult();
@@ -159,6 +174,7 @@ namespace RecipeHub.Api.Controllers
                 return BadRequest(ModelState);
             }
 
+            if (model == null || !User.Owns(model.UserId)) return Forbid();
             var settings = await _userService.UpdateSettings(model);
             if (settings == null)
                 return BadRequest("Failed to upgrade user settings!");
@@ -172,7 +188,7 @@ namespace RecipeHub.Api.Controllers
         [HttpGet("getpantry")]
         public async Task<IActionResult> GetPantry(Guid userId)
         {
-            if (!await CanAccessUser(userId))
+            if (!User.Owns(userId))
                 return Forbid();
 
             var items = await _userService.GetPantry(userId);
@@ -183,21 +199,11 @@ namespace RecipeHub.Api.Controllers
         [HttpPost("updatepantry")]
         public async Task<IActionResult> UpdatePantry([FromBody] PantryUpdateViewModel model)
         {
-            if (model == null || !await CanAccessUser(model.UserId))
+            if (model == null || !User.Owns(model.UserId))
                 return Forbid();
 
             var items = await _userService.UpdatePantry(model);
             return items == null ? NotFound() : Ok(items);
-        }
-
-        private async Task<bool> CanAccessUser(Guid userId)
-        {
-            var email = User?.Identity?.Name;
-            if (string.IsNullOrWhiteSpace(email))
-                return false;
-
-            var currentUser = await _userService.GetByEmail(email);
-            return currentUser != null && currentUser.Id == userId;
         }
 
         [Authorize(AuthenticationSchemes = "Bearer", Roles = "Admin")]

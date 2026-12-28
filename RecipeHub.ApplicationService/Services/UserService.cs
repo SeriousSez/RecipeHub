@@ -25,7 +25,6 @@ namespace RecipeHub.ApplicationService.Services
         private readonly IIdentityManager _identityManager;
         private readonly IFavoriteRepository _favoriteRepository;
         private readonly IRecipeRepository _recipeRepository;
-        private readonly IIngredientRepository _ingredientRepository;
         private readonly IFridgeService _fridgeService;
         private readonly IPublicProfileRepository _publicProfileRepository;
 
@@ -37,7 +36,6 @@ namespace RecipeHub.ApplicationService.Services
             IIdentityManager identityManager,
             IFavoriteRepository favoriteRepository,
             IRecipeRepository recipeRepository,
-            IIngredientRepository ingredientRepository,
             IFridgeService fridgeService,
             IPublicProfileRepository publicProfileRepository)
         {
@@ -48,7 +46,6 @@ namespace RecipeHub.ApplicationService.Services
             _identityManager = identityManager;
             _favoriteRepository = favoriteRepository;
             _recipeRepository = recipeRepository;
-            _ingredientRepository = ingredientRepository;
             _fridgeService = fridgeService;
             _publicProfileRepository = publicProfileRepository;
         }
@@ -73,7 +70,6 @@ namespace RecipeHub.ApplicationService.Services
 
             //await _userRepository.Create(userIdentity);
             //await _userManager.CreateAsync(userIdentity, model.Password);
-            _logger.LogTrace("User created! User: {@User}", userIdentity);
 
             await EnsureSettingsExists(userIdentity);
 
@@ -82,31 +78,21 @@ namespace RecipeHub.ApplicationService.Services
             return result;
         }
 
-        public async Task<UserResponse> Update(UserUpdateViewModel model)
+        public async Task<UserResponse> Update(Guid accountId, UserUpdateViewModel model)
         {
-            var user = await _userRepository.GetByUserName(model.OldUsername);
-            if (user == null)
+            var user = await _userRepository.GetByUserId(accountId);
+            if (user == null || !string.Equals(user.Email, model.Email, StringComparison.OrdinalIgnoreCase))
                 return null;
 
+            // Changing the login email requires separate verification. Roles are admin-only.
             user.UserName = model.Username;
             user.Firstname = model.FirstName;
             user.Lastname = model.LastName;
-            user.Email = model.Email;
-
-            if (string.IsNullOrEmpty(model.Role) == false)
-            {
-                if (await _identityManager.RoleExistsAsync(model.Role) == false)
-                    await _identityManager.CreateRoleAsync(model.Role);
-
-                await _identityManager.AddUserToRoleAsync(user.Id, model.Role);
-                _logger.LogTrace("Added User: {Username} to Role: {Role}. User: {@User}", model.Username, model.Role, user);
-            }
-
-            await _userRepository.Update(user);
-            await _userManager.UpdateAsync(user);
-            _logger.LogTrace("User created! User: {@User}", user);
-
-            return _mapper.Map<UserResponse>(user);
+            var result = await _userManager.UpdateAsync(user);
+            if (!result.Succeeded) return null;
+            var response = _mapper.Map<UserResponse>(user);
+            response.Role = await _identityManager.GetUserRole(user);
+            return response;
         }
 
         public async Task<PublicProfileResponse> GetPublicProfile(string username)
@@ -115,7 +101,7 @@ namespace RecipeHub.ApplicationService.Services
             if (user == null)
                 return null;
 
-            var profile = await GetOrCreatePublicProfile(user);
+            var profile = await GetPublicProfile(user, persistDefault: false);
             if (!profile.IsPublic)
                 return null;
 
@@ -128,7 +114,7 @@ namespace RecipeHub.ApplicationService.Services
             if (user == null)
                 return null;
 
-            var profile = await GetOrCreatePublicProfile(user);
+            var profile = await GetPublicProfile(user, persistDefault: true);
             profile.Bio = (model.Bio ?? string.Empty).Trim();
             if (profile.Bio.Length > 500)
                 profile.Bio = profile.Bio[..500];
@@ -148,7 +134,7 @@ namespace RecipeHub.ApplicationService.Services
             return await BuildPublicProfileResponse(user, profile);
         }
 
-        private async Task<PublicProfile> GetOrCreatePublicProfile(User user)
+        private async Task<PublicProfile> GetPublicProfile(User user, bool persistDefault)
         {
             var profile = await _publicProfileRepository.GetByUserId(user.Id);
             if (profile != null)
@@ -162,7 +148,7 @@ namespace RecipeHub.ApplicationService.Services
                 ProfileTheme = "Garden",
                 FeaturedRecipeIds = "[]"
             };
-            await _publicProfileRepository.Create(profile);
+            if (persistDefault) await _publicProfileRepository.Create(profile);
             return profile;
         }
 
@@ -174,7 +160,7 @@ namespace RecipeHub.ApplicationService.Services
 
             return new PublicProfileResponse
             {
-                User = _mapper.Map<UserResponse>(user),
+                User = new UserResponse { UserName = user.UserName, FirstName = user.Firstname, LastName = user.Lastname },
                 Bio = profile.Bio,
                 IsPublic = profile.IsPublic,
                 ProfileTheme = profile.ProfileTheme,
@@ -201,7 +187,6 @@ namespace RecipeHub.ApplicationService.Services
 
             _logger.LogTrace("Deleted UserIdentity. Result: {@Result}", result);
 
-            _logger.LogTrace("User Deleted! User: {@User}", userIdentity);
 
             return result;
         }
@@ -345,7 +330,6 @@ namespace RecipeHub.ApplicationService.Services
                 settings.MyRecipesTheme = string.IsNullOrWhiteSpace(model.MyRecipesTheme) ? settings.MyRecipesTheme ?? settings.RecipesTheme ?? "Pretty" : model.MyRecipesTheme;
 
                 await _userRepository.UpdateSettings(settings);
-                _logger.LogTrace("User created! User: {@User}", user);
 
                 var response = _mapper.Map<UserSettingsResponse>(settings);
                 response.MyRecipesTheme = settings.MyRecipesTheme ?? settings.RecipesTheme ?? "Pretty";
@@ -434,14 +418,7 @@ namespace RecipeHub.ApplicationService.Services
             var favorites = await _favoriteRepository.GetByUserForDeletion(user);
             if (favorites != null)
             {
-                if (favorites.Recipes.Count > 0)
-                {
-                    await _recipeRepository.DeleteRange(favorites.Recipes);
-                }
-
-                if (favorites.Ingredients.Count > 0)
-                    await _ingredientRepository.DeleteRange(favorites.Ingredients);
-
+                // Favorite links do not confer ownership of the shared recipes or ingredients.
                 await _favoriteRepository.Delete(favorites);
             }
 

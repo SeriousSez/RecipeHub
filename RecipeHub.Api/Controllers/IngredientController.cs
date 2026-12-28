@@ -30,6 +30,7 @@ namespace RecipeHub.Api.Controllers
             _ingredientPhotoRecognitionService = ingredientPhotoRecognitionService;
         }
 
+        [Authorize(AuthenticationSchemes = "Bearer", Roles = "Admin")]
         [HttpPost("create")]
         public async Task<IActionResult> Create([FromBody] IngredientViewModel model)
         {
@@ -48,6 +49,7 @@ namespace RecipeHub.Api.Controllers
             return new OkResult();
         }
 
+        [AllowAnonymous]
         [HttpGet("getall")]
         public async Task<IActionResult> GetAll()
         {
@@ -62,6 +64,7 @@ namespace RecipeHub.Api.Controllers
             return new OkObjectResult(ingredients);
         }
 
+        [AllowAnonymous]
         [HttpGet("getalllite")]
         public async Task<IActionResult> GetAllLite(string language = "English")
         {
@@ -86,6 +89,8 @@ namespace RecipeHub.Api.Controllers
             return new OkObjectResult(ingredients);
         }
 
+        [AllowAnonymous]
+        [EnableRateLimiting("RecipeTranslations")]
         [HttpPost("translate")]
         public async Task<IActionResult> Translate([FromBody] IngredientTranslationRequest request)
         {
@@ -107,6 +112,7 @@ namespace RecipeHub.Api.Controllers
             return Ok(new { result.Updated, result.Failed });
         }
 
+        [Authorize(AuthenticationSchemes = "Bearer", Roles = "Admin")]
         [HttpPost("updatetranslation")]
         public async Task<IActionResult> UpdateTranslation([FromBody] IngredientTranslationUpdateRequest request)
         {
@@ -121,6 +127,7 @@ namespace RecipeHub.Api.Controllers
             return Ok();
         }
 
+        [AllowAnonymous]
         [HttpGet("translations")]
         public async Task<IActionResult> GetTranslations(string name)
         {
@@ -128,6 +135,7 @@ namespace RecipeHub.Api.Controllers
             return Ok(await _recipeTranslationService.GetIngredientTranslationsAsync(name));
         }
 
+        [AllowAnonymous]
         [HttpGet("getbyname")]
         public async Task<IActionResult> GetByName(string name)
         {
@@ -140,6 +148,7 @@ namespace RecipeHub.Api.Controllers
             return new OkObjectResult(ingredient);
         }
 
+        [Authorize(AuthenticationSchemes = "Bearer", Roles = "Admin")]
         [HttpPost("update")]
         public async Task<IActionResult> Update([FromBody] IngredientResponse ingredient)
         {
@@ -156,6 +165,7 @@ namespace RecipeHub.Api.Controllers
             return new OkObjectResult(result);
         }
 
+        [Authorize(AuthenticationSchemes = "Bearer", Roles = "Admin")]
         [HttpPost("delete")]
         public async Task<IActionResult> Delete([FromBody] List<IngredientResponse> ingredients)
         {
@@ -178,6 +188,7 @@ namespace RecipeHub.Api.Controllers
             return new OkObjectResult(cleanedUsers);
         }
 
+        [Authorize(AuthenticationSchemes = "Bearer", Roles = "Admin")]
         [HttpPost("regenerateimages")]
         public async Task<IActionResult> RegenerateImages([FromQuery] string[] excludeNames = null)
         {
@@ -194,6 +205,7 @@ namespace RecipeHub.Api.Controllers
             });
         }
 
+        [Authorize(AuthenticationSchemes = "Bearer", Roles = "Admin")]
         [HttpPost("regenerateimage")]
         public async Task<IActionResult> RegenerateImage([FromQuery] string name)
         {
@@ -215,6 +227,7 @@ namespace RecipeHub.Api.Controllers
             });
         }
 
+        [Authorize(AuthenticationSchemes = "Bearer")]
         [HttpPost("recognizephoto")]
         [EnableRateLimiting("IngredientPhotoRecognition")]
         public async Task<IActionResult> RecognizePhoto([FromBody] IngredientPhotoRecognitionRequest request)

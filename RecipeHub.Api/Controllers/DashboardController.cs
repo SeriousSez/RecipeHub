@@ -56,7 +56,6 @@ namespace RecipeHub.Api.Controllers
         }
 
         [HttpGet("getusers")]
-        [AllowAnonymous]
         public async Task<IActionResult> GetUsers()
         {
             var users = await _userService.GetAll();

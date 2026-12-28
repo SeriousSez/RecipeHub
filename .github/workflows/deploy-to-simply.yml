@@ -1,10 +1,18 @@
-﻿name: Deploy to Simply.com (MSDeploy)
+name: Deploy to Simply.com (manual FTPS release)
 
 on:
   push:
     branches:
       - master
   workflow_dispatch:
+    inputs:
+      approved_revision:
+        description: Full master commit SHA approved by the owner after backup and rollback checks
+        required: true
+        type: string
+
+permissions:
+  contents: read
 
 concurrency:
   group: simply-production
@@ -68,7 +76,7 @@ jobs:
           dotnet restore
           dotnet build --configuration Release --no-restore
 
-      - name: Test recipe translations with simulated provider responses
+      - name: Test security, reliability and translations with simulated provider responses
         run: dotnet test tests/RecipeHub.TranslationTests --configuration Release --no-build --no-restore
 
       - name: Test AI features with simulated provider responses
@@ -150,11 +158,13 @@ jobs:
           path: ${{ env.ANGULAR_DIST_PATH }}/
 
   deploy-api:
+    environment: production
     runs-on: windows-latest
     needs: [detect-changes, build-api, build-web]
     if: >-
-      ${{ !cancelled() && needs.build-api.result == 'success' &&
-      (needs.build-web.result == 'success' || needs.build-web.result == 'skipped') }}
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' &&
+      inputs.approved_revision == github.sha &&
+      needs.build-web.result == 'success' && needs.build-api.result == 'success'
 
     steps:
       - name: Download API artifact
@@ -167,6 +177,9 @@ jobs:
         working-directory: ${{ env.PUBLISH_PATH }}
         shell: pwsh
         env:
+          JWT_SIGNING_KEY_BASE64: ${{ secrets.JWT_SIGNING_KEY_BASE64 }}
+          JWT_PREVIOUS_SIGNING_KEY_BASE64: ${{ secrets.JWT_PREVIOUS_SIGNING_KEY_BASE64 }}
+          JWT_PREVIOUS_VALID_UNTIL_UTC: ${{ vars.JWT_PREVIOUS_VALID_UNTIL_UTC }}
           MYSQL_CONNECTION_STRING: ${{ secrets.MYSQL_CONNECTION_STRING }}
           NUTRITION_ESTIMATION_MODEL: ${{ vars.NUTRITION_ESTIMATION_MODEL }}
           INGREDIENT_PHOTO_RECOGNITION_MODEL: ${{ vars.INGREDIENT_PHOTO_RECOGNITION_MODEL }}
@@ -259,7 +272,9 @@ jobs:
               }
             }
             JWTSettings = @{
-              securityKey = "RecipeHubSecretKey 85738a5f-871a-4cd1-a03c-bfdfa352d3d2"
+              SigningKeyBase64 = $env:JWT_SIGNING_KEY_BASE64
+              PreviousSigningKeyBase64 = $env:JWT_PREVIOUS_SIGNING_KEY_BASE64
+              PreviousValidUntilUtc = $env:JWT_PREVIOUS_VALID_UNTIL_UTC
               validIssuer = "RecipeHub"
               validAudience = "https://recipes.api.sezginsahin.dk/"
               expiryInMinutes = 60
@@ -331,6 +346,12 @@ jobs:
 
           Write-Host "✅ Artifact check passed (SCD + win-x86 + OutOfProcess compatible layout)."
 
+      - name: Validate JWT configuration without starting the API
+        shell: pwsh
+        run: |
+          & (Join-Path $env:PUBLISH_PATH "RecipeHub.Api.exe") --validate-jwt
+          if ($LASTEXITCODE -ne 0) { throw "Invalid JWT configuration. Stopping before maintenance." }
+
       - name: Prepare web.config and logs for startup diagnostics
         shell: pwsh
         run: |
@@ -370,6 +391,9 @@ jobs:
       - name: Take API offline before deployment
         uses: SamKirkland/FTP-Deploy-Action@v4.3.5
         with:
+          protocol: ftps
+          port: 21
+          security: strict
           server: ${{ secrets.FTP_SERVER }}
           username: ${{ secrets.FTP_USERNAME }}
           password: ${{ secrets.FTP_PASSWORD }}
@@ -382,11 +406,14 @@ jobs:
         shell: pwsh
         run: Start-Sleep -Seconds 5
 
-      - name: Deploy API using FTP
+      - name: Deploy API using FTPS
         id: deploy_api_primary
         continue-on-error: true
         uses: SamKirkland/FTP-Deploy-Action@v4.3.5
         with:
+          protocol: ftps
+          port: 21
+          security: strict
           server: ${{ secrets.FTP_SERVER }}
           username: ${{ secrets.FTP_USERNAME }}
           password: ${{ secrets.FTP_PASSWORD }}
@@ -424,6 +451,9 @@ jobs:
         if: steps.deploy_api_primary.outcome == 'failure'
         uses: SamKirkland/FTP-Deploy-Action@v4.3.5
         with:
+          protocol: ftps
+          port: 21
+          security: strict
           server: ${{ secrets.FTP_SERVER }}
           username: ${{ secrets.FTP_USERNAME }}
           password: ${{ secrets.FTP_PASSWORD }}
@@ -441,6 +471,9 @@ jobs:
         if: steps.deploy_api_primary.outcome == 'failure'
         uses: SamKirkland/FTP-Deploy-Action@v4.3.5
         with:
+          protocol: ftps
+          port: 21
+          security: strict
           server: ${{ secrets.FTP_SERVER }}
           username: ${{ secrets.FTP_USERNAME }}
           password: ${{ secrets.FTP_PASSWORD }}
@@ -454,17 +487,22 @@ jobs:
             **/*.db-shm
             **/*.db-wal
 
-      - name: Remove stale API maintenance file
-        if: always()
+      - name: Bring API online after a successful transfer
+        if: success()
         shell: pwsh
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
         run: |
-          $server = "${{ secrets.FTP_SERVER }}"
-          $username = "${{ secrets.FTP_USERNAME }}"
-          $password = "${{ secrets.FTP_PASSWORD }}"
+          $server = $env:FTP_SERVER
+          $username = $env:FTP_USERNAME
+          $password = $env:FTP_PASSWORD
           $uri = "ftp://$server/recipes.api/app_offline.htm"
           $request = [System.Net.FtpWebRequest]::Create($uri)
           $request.Method = [System.Net.WebRequestMethods+Ftp]::DeleteFile
           $request.Credentials = New-Object System.Net.NetworkCredential($username, $password)
+          $request.EnableSsl = $true
           $request.UseBinary = $true
           $request.KeepAlive = $false
 
@@ -521,6 +559,12 @@ jobs:
             }
             return $response
           }
+          foreach ($route in '/dashboard/getusers','/account/getsettings','/foodplan') {
+            $challenge = Invoke-WebRequest "$api$route" -Headers @{ Origin = $origin } -TimeoutSec 20 -MaximumRedirection 0 -SkipHttpErrorCheck
+            if ($challenge.StatusCode -ne 401 -or $challenge.Headers['Access-Control-Allow-Origin'] -notcontains $origin) {
+              throw "Expected a bearer challenge with CORS on $route."
+            }
+          }
           # Only use endpoints that read stored translations without queuing generation.
           $catalogue = @((Read-RecipeHubResponse '/recipe/getall').Content | ConvertFrom-Json)
           if (!$catalogue.Count) { throw "Empty catalogue." }
@@ -549,35 +593,14 @@ jobs:
             }
           }
 
-      # - name: Download previous successful API artifact for rollback
-      #   if: failure()
-      #   id: download_previous_api
-      #   continue-on-error: true
-      #   uses: dawidd6/action-download-artifact@v6
-      #   with:
-      #     workflow: deploy-to-simply.yml
-      #     workflow_conclusion: success
-      #     name: api-publish
-      #     path: ./rollback-api
-
-      # - name: Roll back API using FTP
-      #   if: failure() && steps.download_previous_api.outcome == 'success'
-      #   uses: SamKirkland/FTP-Deploy-Action@v4.3.5
-      #   with:
-      #     server: ${{ secrets.FTP_SERVER }}
-      #     username: ${{ secrets.FTP_USERNAME }}
-      #     password: ${{ secrets.FTP_PASSWORD }}
-      #     local-dir: ./rollback-api/
-      #     server-dir: /recipehub.api/
-      #     dangerous-clean-slate: false
-
   deploy-web:
+    environment: production
     runs-on: windows-latest
     needs: [detect-changes, build-web, deploy-api]
     if: >-
-      ${{ !cancelled() && needs.build-web.result == 'success' &&
-      (needs.deploy-api.result == 'success' ||
-      (needs.detect-changes.outputs.api != 'true' && github.event_name != 'workflow_dispatch')) }}
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' &&
+      inputs.approved_revision == github.sha &&
+      needs.build-web.result == 'success' && needs.deploy-api.result == 'success'
 
     steps:
       - name: Download Web artifact
@@ -586,9 +609,12 @@ jobs:
           name: web-dist
           path: ${{ env.ANGULAR_DIST_PATH }}/
 
-      - name: Deploy Angular using FTP
+      - name: Deploy Angular using FTPS
         uses: SamKirkland/FTP-Deploy-Action@v4.3.5
         with:
+          protocol: ftps
+          port: 21
+          security: strict
           server: ${{ secrets.FTP_SERVER }}
           username: ${{ secrets.FTP_USERNAME }}
           password: ${{ secrets.FTP_PASSWORD }}
@@ -627,25 +653,3 @@ jobs:
               Start-Sleep -Seconds 5
             }
           }
-
-  #     - name: Download previous successful Web artifact for rollback
-  #       if: failure()
-  #       id: download_previous_web
-  #       continue-on-error: true
-  #       uses: dawidd6/action-download-artifact@v6
-  #       with:
-  #         workflow: deploy-to-simply.yml
-  #         workflow_conclusion: success
-  #         name: web-dist
-  #         path: ./rollback-web
-
-  #     - name: Roll back Web using FTP
-  #       if: failure() && steps.download_previous_web.outcome == 'success'
-  #       uses: SamKirkland/FTP-Deploy-Action@v4.3.5
-  #       with:
-  #         server: ${{ secrets.FTP_SERVER }}
-  #         username: ${{ secrets.FTP_USERNAME }}
-  #         password: ${{ secrets.FTP_PASSWORD }}
-  #         local-dir: ./rollback-web/
-  #         server-dir: /recipes/
-  #         dangerous-clean-slate: false

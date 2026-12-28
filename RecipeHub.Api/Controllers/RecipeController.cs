@@ -1,3 +1,4 @@
+using RecipeHub.Api.Security;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
@@ -79,7 +80,10 @@ namespace RecipeHub.Api.Controllers
         [Authorize(AuthenticationSchemes = "Bearer")]
         public async Task<IActionResult> Create([FromBody] RecipeViewModel model)
         {
-            if (model?.Image == null || string.IsNullOrWhiteSpace(model.Image.Url))
+            if (model == null || model.Ingredients == null || model.Ingredients.Any(i => i == null)) return BadRequest();
+            if (!string.IsNullOrEmpty(model.Creator) && !IsCreator(model.Creator)) return Forbid();
+            model.Creator = User.Identity.Name;
+            if (model.Image == null || string.IsNullOrWhiteSpace(model.Image.Url))
             {
                 ModelState.AddModelError(nameof(model.Image), "An image is required.");
             }
@@ -96,7 +100,7 @@ namespace RecipeHub.Api.Controllers
                 return StatusCode(503, "New ingredient names could not be converted to canonical English. Please try again.");
             }
 
-            var recipe = await _recipeService.Create(model);
+            var recipe = await _recipeService.Create(model, Guid.Parse(User.AccountId()));
             if (recipe == null)
                 return BadRequest("Failed to create recipe!");
 
@@ -117,6 +121,15 @@ namespace RecipeHub.Api.Controllers
                 return BadRequest(ModelState);
             }
 
+            if (recipe == null || recipe.Ingredients?.Any(i => i == null) == true) return BadRequest();
+            var target = await OwnedRecipeId(recipe.OldTitle, recipe.Creator);
+            if (!target.HasValue) return NotFound();
+            var lineIds = recipe.Ingredients?.Where(i => i?.RecipeIngredientId != null)
+                .Select(i => i.RecipeIngredientId.Value).Distinct().ToList();
+            if (lineIds?.Count > 0 && await _context.RecipeIngredients.CountAsync(i =>
+                    i.Recipe.Id == target.Value && lineIds.Contains(i.Id)) != lineIds.Count)
+                return NotFound();
+
             if (!await CanonicalizeNewIngredientsAsync(recipe.Ingredients, recipe.Language,
                 ingredient => ingredient.Name, (ingredient, name) => ingredient.Name = name,
                 ingredient => ingredient.Language, (ingredient, language) => ingredient.Language = language))
@@ -124,7 +137,8 @@ namespace RecipeHub.Api.Controllers
                 return StatusCode(503, "New ingredient names could not be converted to canonical English. Please try again.");
             }
 
-            var result = await _recipeService.Update(recipe);
+            var result = await _recipeService.Update(recipe, target.Value, User.AccountId());
+            if (result == null) return NotFound();
 
             BumpRecipeCacheVersion();
 
@@ -144,9 +158,16 @@ namespace RecipeHub.Api.Controllers
                 return BadRequest(ModelState);
             }
 
-            foreach (var ingredient in ingredients)
+            if (ingredients == null || ingredients.Count == 0 || ingredients.Any(i => i?.RecipeIngredientId == null))
+                return BadRequest();
+            var ids = ingredients.Select(i => i.RecipeIngredientId.Value).Distinct().ToList();
+            var owner = User.AccountId();
+            if (await _context.RecipeIngredients.CountAsync(i => ids.Contains(i.Id) && i.Recipe.Creator.Id == owner) != ids.Count)
+                return NotFound();
+
+            foreach (var id in ids)
             {
-                var result = await _recipeService.DeleteRecipeIngredient(ingredient);
+                var result = await _recipeService.DeleteRecipeIngredient(id, owner);
 
                 if (result == false)
                     return NotFound("Ingredient could not be found!");
@@ -163,6 +184,9 @@ namespace RecipeHub.Api.Controllers
         [Authorize(AuthenticationSchemes = "Bearer")]
         public async Task<IActionResult> AddIngredients([FromBody] List<IngredientResponse> ingredients, string title, string creator)
         {
+            var target = await OwnedRecipeId(title, creator);
+            if (!target.HasValue) return NotFound();
+            if (ingredients == null || ingredients.Any(i => i == null)) return BadRequest();
             if (!await CanonicalizeNewIngredientsAsync(ingredients, "English",
                 ingredient => ingredient.Name, (ingredient, name) => ingredient.Name = name,
                 ingredient => ingredient.Language, (ingredient, language) => ingredient.Language = language))
@@ -170,7 +194,7 @@ namespace RecipeHub.Api.Controllers
                 return StatusCode(503, "New ingredient names could not be converted to canonical English. Please try again.");
             }
 
-            var recipe = await _recipeService.AddIngredients(ingredients, title, creator);
+            var recipe = await _recipeService.AddIngredients(ingredients, target.Value, User.AccountId());
             if (recipe == null)
                 return BadRequest("Failed to add new ingredients to recipe!");
 
@@ -179,6 +203,20 @@ namespace RecipeHub.Api.Controllers
             BumpRecipeCacheVersion();
 
             return new OkObjectResult(recipe);
+        }
+
+        private bool IsCreator(string creator) =>
+            string.Equals(creator, User.Identity.Name, StringComparison.OrdinalIgnoreCase);
+
+        // Older editors address a recipe by title. Resolve only within the signed-in
+        // account and refuse ambiguous matches before doing any work or provider calls.
+        private async Task<Guid?> OwnedRecipeId(string title, string creator)
+        {
+            if (!IsCreator(creator) || string.IsNullOrWhiteSpace(title)) return null;
+            var owner = User.AccountId();
+            var ids = await _context.Recipes.Where(r => r.Creator.Id == owner && r.Title == title)
+                .Select(r => r.Id).Take(2).ToListAsync();
+            return ids.Count == 1 ? ids[0] : null;
         }
 
         private async Task<bool> CanonicalizeNewIngredientsAsync<T>(
@@ -289,6 +327,7 @@ namespace RecipeHub.Api.Controllers
             });
         }
 
+        [Authorize(AuthenticationSchemes = "Bearer")]
         [HttpPost("delete")]
         public async Task<IActionResult> Delete([FromBody] List<Guid> recipeIds)
         {
@@ -297,9 +336,16 @@ namespace RecipeHub.Api.Controllers
                 return BadRequest(ModelState);
             }
 
-            foreach (var id in recipeIds)
+            if (recipeIds == null || recipeIds.Count == 0) return BadRequest();
+            var ids = recipeIds.Distinct().ToList();
+            var owner = User.AccountId();
+            // Authorize the complete batch before the first deletion.
+            if (await _context.Recipes.CountAsync(r => ids.Contains(r.Id) && r.Creator.Id == owner) != ids.Count)
+                return NotFound();
+
+            foreach (var id in ids)
             {
-                var result = await _recipeService.Delete(id);
+                if (await _recipeService.Delete(id, owner) == null) return NotFound();
             }
 
             BumpRecipeCacheVersion();
@@ -311,6 +357,7 @@ namespace RecipeHub.Api.Controllers
             return new OkObjectResult(cleanedRecipes.Select(WithImageLink));
         }
 
+        [AllowAnonymous]
         [HttpGet("get")]
         public async Task<IActionResult> Get(string title, string creator)
         {
@@ -339,6 +386,7 @@ namespace RecipeHub.Api.Controllers
 
         // Old links may have been shared in any UI language. Return only the
         // candidate names so the client can use the original slug algorithm.
+        [AllowAnonymous]
         [HttpGet("legacy/{prefix}")]
         public async Task<IActionResult> LegacyCandidates(string prefix)
         {
@@ -357,6 +405,7 @@ namespace RecipeHub.Api.Controllers
             return Ok(titles.Select(t => new { Id = t.Key, Titles = t.Value }));
         }
 
+        [AllowAnonymous]
         [HttpGet("getbyid/{id}")]
         public async Task<IActionResult> GetById(string id)
         {
@@ -372,6 +421,7 @@ namespace RecipeHub.Api.Controllers
             return new OkObjectResult(recipe);
         }
 
+        [AllowAnonymous]
         [HttpGet("getbyid/{id}/translation")]
         [EnableRateLimiting("RecipeTranslations")]
         public async Task<IActionResult> GetTranslation(Guid id, string language)
@@ -419,6 +469,7 @@ namespace RecipeHub.Api.Controllers
             return recipe;
         }
 
+        [AllowAnonymous]
         [HttpGet("getallbycreator")]
         public async Task<IActionResult> GetAllByCreator(string creator)
         {
@@ -450,6 +501,7 @@ namespace RecipeHub.Api.Controllers
             return new OkObjectResult(recipes.Select(WithImageLink));
         }
 
+        [AllowAnonymous]
         [HttpGet("getall")]
         public async Task<IActionResult> GetAll() => Ok((await GetAllRecipesCachedAsync()).Select(WithImageLink));
 
@@ -469,6 +521,7 @@ namespace RecipeHub.Api.Controllers
             };
         }
 
+        [AllowAnonymous]
         [HttpGet("getallbyingredient")]
         public async Task<IActionResult> GetAllByIngredient(IngredientResponse ingredient)
         {
@@ -483,6 +536,7 @@ namespace RecipeHub.Api.Controllers
             return new OkObjectResult(users);
         }
 
+        [AllowAnonymous]
         [HttpGet("getallwithingredients")]
         public async Task<IActionResult> GetAllWithIngredients(string language = "English")
         {
@@ -504,6 +558,7 @@ namespace RecipeHub.Api.Controllers
             return Ok(cachedRecipes.Data.Select(recipe => WithImageLink(localized[recipe.Id] with { Portions = recipe.Portions })).ToList());
         }
 
+        [AllowAnonymous]
         [HttpGet("paged")]
         [EnableRateLimiting("RecipeTranslations")]
         public async Task<IActionResult> GetPaged(
@@ -654,13 +709,14 @@ namespace RecipeHub.Api.Controllers
             }
         }
 
+        [AllowAnonymous]
         [HttpGet("engagement/{recipeId:guid}")]
         public async Task<IActionResult> GetEngagement(Guid recipeId)
         {
             if (!await _context.Recipes.AsNoTracking().AnyAsync(recipe => recipe.Id == recipeId))
                 return NotFound();
 
-            var stats = await GetRecipeEngagementAsync(recipeId, User?.Identity?.Name);
+            var stats = await GetRecipeEngagementAsync(recipeId, User?.AccountId());
             return new OkObjectResult(stats);
         }
 
@@ -668,8 +724,8 @@ namespace RecipeHub.Api.Controllers
         [Authorize(AuthenticationSchemes = "Bearer")]
         public async Task<IActionResult> GetRecommendations(int limit = 3, string language = "English")
         {
-            var userEmail = User?.Identity?.Name;
-            var user = await _context.Users.SingleOrDefaultAsync(item => item.Email == userEmail);
+            var accountId = User?.AccountId();
+            var user = await _context.Users.SingleOrDefaultAsync(item => item.Id == accountId);
             if (user == null)
                 return Unauthorized();
 
@@ -700,8 +756,8 @@ namespace RecipeHub.Api.Controllers
             if (model == null || (model.Rating.HasValue && (model.Rating < 1 || model.Rating > 5)))
                 return BadRequest("Rating must be between 1 and 5.");
 
-            var userEmail = User?.Identity?.Name;
-            var user = await _context.Users.SingleOrDefaultAsync(item => item.Email == userEmail);
+            var accountId = User?.AccountId();
+            var user = await _context.Users.SingleOrDefaultAsync(item => item.Id == accountId);
             if (user == null)
                 return Unauthorized();
 
@@ -725,9 +781,10 @@ namespace RecipeHub.Api.Controllers
             engagement.Rating = model.Rating;
             await _context.SaveChangesAsync();
 
-            return new OkObjectResult(await GetRecipeEngagementAsync(model.RecipeId, user.Email));
+            return new OkObjectResult(await GetRecipeEngagementAsync(model.RecipeId, user.Id));
         }
 
+        [AllowAnonymous]
         [HttpGet("image/{recipeId:guid}")]
         public async Task<IActionResult> GetRecipeImage(Guid recipeId)
         {
@@ -856,7 +913,7 @@ namespace RecipeHub.Api.Controllers
             return stats;
         }
 
-        private async Task<RecipeEngagementResponse> GetRecipeEngagementAsync(Guid recipeId, string userEmail)
+        private async Task<RecipeEngagementResponse> GetRecipeEngagementAsync(Guid recipeId, string accountId)
         {
             var ratings = _context.RecipeRatings.AsNoTracking().Where(item => item.RecipeId == recipeId);
             var response = await ratings
@@ -869,10 +926,10 @@ namespace RecipeHub.Api.Controllers
                 })
                 .SingleOrDefaultAsync() ?? new RecipeEngagementResponse();
 
-            if (!string.IsNullOrWhiteSpace(userEmail))
+            if (!string.IsNullOrWhiteSpace(accountId))
             {
                 var userRating = await ratings
-                    .Where(item => item.User.Email == userEmail)
+                    .Where(item => item.UserId == accountId)
                     .Select(item => new { item.Rating })
                     .SingleOrDefaultAsync();
                 response.HasMade = userRating != null;

@@ -1,23 +1,14 @@
 using Microsoft.AspNetCore.Identity;
-using Microsoft.Extensions.Options;
-using Microsoft.IdentityModel.Tokens;
-using Newtonsoft.Json;
 using RecipeHub.ApplicationService.Auth;
 using RecipeHub.ApplicationService.Interfaces;
 using RecipeHub.Domain.Entities;
-using RecipeHub.Domain.Helpers;
 using RecipeHub.Domain.Models;
 using RecipeHub.Domain.Responses;
-using RecipeHub.Infrastructure.Managers;
 using System;
-using System.Collections.Generic;
 using System.IdentityModel.Tokens.Jwt;
-using System.Linq;
-using System.Security.Claims;
-using System.Security.Principal;
-using System.Text;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
 
 namespace RecipeHub.ApplicationService.Services
 {
@@ -26,37 +17,29 @@ namespace RecipeHub.ApplicationService.Services
         private readonly UserManager<User> _userManager;
         private readonly SignInManager<User> _signInManager;
         private readonly IJwtFactory _jwtFactory;
-        private readonly JsonSerializerSettings _serializerSettings;
-        private readonly JwtIssuerOptions _jwtOptions;
-        private readonly IIdentityManager _identityManager;
-        private readonly AppSettings _appSettings;
         private readonly IEmailSender _emailSender;
         private readonly IConfiguration _configuration;
+        private readonly ILogger<AuthService> _logger;
 
-        public AuthService(UserManager<User> userManager, SignInManager<User> signInManager, IJwtFactory jwtFactory, IOptions<JwtIssuerOptions> jwtOptions, IIdentityManager identityManager, IOptions<AppSettings> appSettings, IEmailSender emailSender, IConfiguration configuration)
+        public AuthService(UserManager<User> userManager, SignInManager<User> signInManager, IJwtFactory jwtFactory, IEmailSender emailSender, IConfiguration configuration, ILogger<AuthService> logger)
         {
             _userManager = userManager;
             _signInManager = signInManager;
             _jwtFactory = jwtFactory;
-            _jwtOptions = jwtOptions.Value;
-            _identityManager = identityManager;
-            _appSettings = appSettings.Value;
             _emailSender = emailSender;
             _configuration = configuration;
-
-            _serializerSettings = new JsonSerializerSettings
-            {
-                Formatting = Formatting.Indented
-            };
+            _logger = logger;
         }
 
         public async Task<LoginResponse> Login(CredentialsViewModel request)
         {
+            if (string.IsNullOrWhiteSpace(request?.Identity) || string.IsNullOrEmpty(request.Password))
+                return null;
             var user = await _userManager.FindByNameAsync(request.Identity);
             if (user == null)
                 user = await _userManager.FindByEmailAsync(request.Identity);
 
-            if (user == null)
+            if (user == null || !(await _signInManager.CheckPasswordSignInAsync(user, request.Password, lockoutOnFailure: true)).Succeeded)
                 return null;
 
             if (!await _userManager.IsEmailConfirmedAsync(user))
@@ -68,22 +51,11 @@ namespace RecipeHub.ApplicationService.Services
                 };
             }
 
-            //if (!await _userManager.IsEmailConfirmedAsync(user))
-            //    return null;
-
-            if (!await _userManager.CheckPasswordAsync(user, request.Password))
-                return null;
-
             var signingCredentials = _jwtFactory.GetSigningCredentials();
             var claims = await _jwtFactory.GetClaims(user);
 
             var tokenOptions = _jwtFactory.GenerateTokenOptions(signingCredentials, claims, request.RememberMe);
             var token = new JwtSecurityTokenHandler().WriteToken(tokenOptions);
-
-            //var message = new Message(user.Email, "User Logged In", "You have logged in!");
-            //var emailResult = await _emailSender.SendEmailAsync(message);
-            //if (emailResult.Failure)
-            //    return new ErrorResult<LoginResponse>(emailResult.AsErrorResult().Message);
 
             var response = new LoginResponse
             {
@@ -91,7 +63,7 @@ namespace RecipeHub.ApplicationService.Services
                 UserName = user.UserName,
                 Email = user.Email,
                 AuthToken = token,
-                ExpiresIn = (int)_jwtOptions.ValidFor.TotalSeconds
+                ExpiresIn = (int)(tokenOptions.ValidTo - tokenOptions.ValidFrom).TotalSeconds
             };
 
             return response;
@@ -102,6 +74,8 @@ namespace RecipeHub.ApplicationService.Services
             var user = await _userManager.FindByEmailAsync(email);
             if (user == null)
                 return IdentityResult.Failed(new IdentityError { Description = "User not found." });
+
+            if (user.EmailConfirmed) return IdentityResult.Success;
 
             var isDevelopment = string.Equals(_configuration["ASPNETCORE_ENVIRONMENT"], "Development", StringComparison.OrdinalIgnoreCase);
             var emailEnabled = bool.TryParse(_configuration["Email:Enabled"], out var configuredEmailEnabled) && configuredEmailEnabled;
@@ -122,9 +96,10 @@ namespace RecipeHub.ApplicationService.Services
                     "Confirm your RecipeHub email",
                     BuildEmailConfirmationEmail(confirmationUrl));
             }
-            catch (Exception exception)
+            catch (Exception)
             {
-                return IdentityResult.Failed(new IdentityError { Description = exception.Message });
+                _logger.LogWarning("Confirmation email delivery failed.");
+                return IdentityResult.Failed(new IdentityError { Description = "Email delivery failed." });
             }
 
             return IdentityResult.Success;
@@ -137,47 +112,6 @@ namespace RecipeHub.ApplicationService.Services
                 return IdentityResult.Failed(new IdentityError { Description = "User not found." });
 
             return await _userManager.ConfirmEmailAsync(user, token);
-        }
-
-        public async Task<ClaimsIdentity> GetClaimsIdentity(CredentialsViewModel credentials)
-        {
-            if (!string.IsNullOrEmpty(credentials.Identity) && !string.IsNullOrEmpty(credentials.Password))
-            {
-                // get the user to verifty
-                var userToVerify = await _userManager.FindByNameAsync(credentials.Identity);
-
-                if (userToVerify != null)
-                {
-                    return await CheckCredentials(userToVerify, credentials);
-                }
-                else
-                {
-                    userToVerify = await _userManager.FindByEmailAsync(credentials.Identity);
-                    if (userToVerify != null)
-                    {
-                        return await CheckCredentials(userToVerify, credentials);
-                    }
-                }
-            }
-
-            // Credentials are invalid, or account doesn't exist
-            return await Task.FromResult<ClaimsIdentity>(null);
-        }
-
-        public async Task<ClaimsIdentity> CheckCredentials(User userToVerify, CredentialsViewModel credentials)
-        {
-            // check the credentials  
-            if (await _userManager.CheckPasswordAsync(userToVerify, credentials.Password) == false)
-                return null;
-
-            var role = await _identityManager.GetUserRole(userToVerify);
-
-            return new ClaimsIdentity(new GenericIdentity(userToVerify.UserName, "Token"), new[]
-            {
-                new Claim("username", userToVerify.UserName),
-                new Claim("displayname", userToVerify.UserName),
-                new Claim(ClaimTypes.Role, role)
-            });
         }
 
         public async Task<PasswordResetRequestResponse> GeneratePasswordResetToken(ForgotPasswordViewModel request)
@@ -208,12 +142,8 @@ namespace RecipeHub.ApplicationService.Services
             }
             catch
             {
-                return new PasswordResetRequestResponse
-                {
-                    Email = request.Email,
-                    Success = false,
-                    Message = "We could not send the password reset email. Please try again later."
-                };
+                // Do not reveal account existence through SMTP failures.
+                _logger.LogWarning("Password reset email delivery failed.");
             }
 
             return response;

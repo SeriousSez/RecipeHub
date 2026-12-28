@@ -39,11 +39,10 @@ namespace RecipeHub.ApplicationService.Services
             _mapper = mapper;
         }
 
-        public async Task<RecipeResponse> Create(RecipeViewModel model)
+        public async Task<RecipeResponse> Create(RecipeViewModel model, Guid ownerId)
         {
-            var user = await _userRepository.GetByUserName(model.Creator);
-            if (user == null)
-                user = await _userRepository.GetByEmail(model.Creator);
+            var user = await _userRepository.GetByUserId(ownerId);
+            if (user == null) return null;
 
             var recipe = _mapper.Map<Recipe>(model);
             recipe.Creator = user;
@@ -80,9 +79,10 @@ namespace RecipeHub.ApplicationService.Services
             return recipeResponse;
         }
 
-        public async Task<RecipeResponse> AddIngredients(List<IngredientResponse> ingredients, string title, string creator)
+        public async Task<RecipeResponse> AddIngredients(List<IngredientResponse> ingredients, Guid recipeId, string ownerId)
         {
-            var recipe = await _recipeRepository.GetByTitleAndCreatorFull(title, creator);
+            var recipe = await _recipeRepository.GetFull(recipeId);
+            if (recipe?.Creator?.Id != ownerId) return null;
             var groupIds = new Dictionary<string, Guid>(StringComparer.OrdinalIgnoreCase);
             var groupOrders = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             var ingredientOrders = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
@@ -268,9 +268,10 @@ namespace RecipeHub.ApplicationService.Services
             return recipeList;
         }
 
-        public async Task<RecipeResponse> Update(RecipeUpdateViewModel model)
+        public async Task<RecipeResponse> Update(RecipeUpdateViewModel model, Guid recipeId, string ownerId)
         {
-            var recipe = await _recipeRepository.GetByTitleAndCreatorFull(model.OldTitle, model.Creator);
+            var recipe = await _recipeRepository.GetFull(recipeId);
+            if (recipe?.Creator?.Id != ownerId) return null;
 
             if (model.Ingredients?.Any() == true)
             {
@@ -368,24 +369,10 @@ namespace RecipeHub.ApplicationService.Services
             return response;
         }
 
-        public async Task<bool> DeleteRecipeIngredient(IngredientResponse model)
+        public async Task<bool> DeleteRecipeIngredient(Guid id, string ownerId)
         {
-            if (model == null)
-                return false;
-
-            var recipeIngredient = model.RecipeIngredientId.HasValue
-                ? await _recipeIngredientRepository.GetFull(model.RecipeIngredientId.Value)
-                : null;
-
-            if (recipeIngredient == null && !string.IsNullOrWhiteSpace(model.Name))
-            {
-                var ingredient = await _ingredientRepository.GetByName(model.Name);
-                if (ingredient != null)
-                    recipeIngredient = await _recipeIngredientRepository.GetFullByIngredient(ingredient);
-            }
-
-            if (recipeIngredient == null)
-                return false;
+            var recipeIngredient = await _recipeIngredientRepository.GetFull(id);
+            if (recipeIngredient?.Recipe?.Creator?.Id != ownerId) return false;
 
             await _recipeIngredientRepository.Delete(recipeIngredient);
 
@@ -394,10 +381,11 @@ namespace RecipeHub.ApplicationService.Services
             return true;
         }
 
-        public async Task<Recipe> Delete(Guid id)
+        public async Task<Recipe> Delete(Guid id, string ownerId)
         {
             var recipe = await _recipeRepository.GetFull(id);
 
+            if (recipe?.Creator?.Id != ownerId) return null;
             if (recipe.Image != null)
             {
                 await _imageRepository.Delete(recipe.Image);

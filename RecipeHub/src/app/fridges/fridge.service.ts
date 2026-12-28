@@ -1,5 +1,5 @@
 import { Injectable } from '@angular/core';
-import { HttpClient, HttpHeaders } from '@angular/common/http';
+import { HttpClient } from '@angular/common/http';
 import { map } from 'rxjs/operators';
 import { ConfigService } from '../shared/utils/config.service';
 import { Fridge } from './models/fridge';
@@ -9,12 +9,6 @@ import { FridgeGrocery } from './models/Fridge-grocery';
 @Injectable({ providedIn: 'root'})
 export class FridgeService {
     baseUrl: string = '';
-    private httpOptions = {
-      headers: new HttpHeaders({
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${localStorage.getItem('authToken')}`
-      })
-    };
 
     public recipeList: Fridge[] = [];
   
@@ -23,7 +17,7 @@ export class FridgeService {
     }
   
     get(userId: string): Observable<Fridge[]> {  
-      return this.http.get<Fridge[]>(this.baseUrl + `/fridge/get?userId=${userId}`, this.httpOptions)
+      return this.http.get<Fridge[]>(this.baseUrl + `/fridge/get?userId=${userId}`)
         .pipe(map(details => {
           return details;
         }, (error: any) => console.log(error, "fails")
@@ -31,7 +25,7 @@ export class FridgeService {
     }
   
     add(fridge: Fridge) {  
-      return this.http.post(this.baseUrl + "/fridge/add", fridge, this.httpOptions)
+      return this.http.post(this.baseUrl + "/fridge/add", fridge)
         .pipe(map(details => {
           return details;
         }, (error: any) => console.log(error, "fails")
@@ -39,7 +33,7 @@ export class FridgeService {
     }
   
     retire(id: string) {  
-      return this.http.post(this.baseUrl + `/fridge/retire?fridgeId=${id}`, null, this.httpOptions)
+      return this.http.put(this.baseUrl + `/fridge/retire?fridgeId=${id}`, null)
         .pipe(map(details => {
           return details;
         }, (error: any) => console.log(error, "fails")
@@ -47,7 +41,7 @@ export class FridgeService {
     }
   
     unRetire(id: string) {  
-      return this.http.post(this.baseUrl + `/fridge/unretire?fridgeId=${id}`, null, this.httpOptions)
+      return this.http.put(this.baseUrl + `/fridge/unretire?fridgeId=${id}`, null)
         .pipe(map(details => {
           return details;
         }, (error: any) => console.log(error, "fails")
@@ -55,7 +49,7 @@ export class FridgeService {
     }
   
     getGroceries(id: string): Observable<FridgeGrocery[]> {
-        return this.http.get<FridgeGrocery[]>(this.baseUrl + `/fridge/getgroceries?fridgeId=${id}`, this.httpOptions)
+        return this.http.get<FridgeGrocery[]>(this.baseUrl + `/fridge/getgroceries?fridgeId=${id}`)
         .pipe(map(details => {
             return details;
         }, (error: any) => console.log(error, "fails")
@@ -63,7 +57,7 @@ export class FridgeService {
     }
   
     addGrocery(grocery: FridgeGrocery) {  
-      return this.http.post(this.baseUrl + "/fridge/addgrocery", grocery, this.httpOptions)
+      return this.http.post(this.baseUrl + "/fridge/addgrocery", grocery)
         .pipe(map(details => {
           return details;
         }, (error: any) => console.log(error, "fails")
@@ -71,7 +65,7 @@ export class FridgeService {
     }
   
     removeGrocery(id: string) {  
-      return this.http.post(this.baseUrl + `/fridge/removegrocery?id=${id}`, null, this.httpOptions)
+      return this.http.post(this.baseUrl + `/fridge/removegrocery?id=${id}`, null)
         .pipe(map(users => {
           return users;
         }, (error: any) => console.log(error, "fails")

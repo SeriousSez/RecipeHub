@@ -1,5 +1,5 @@
 import { Injectable } from '@angular/core';
-import { HttpClient, HttpHeaders } from '@angular/common/http';
+import { HttpClient } from '@angular/common/http';
 
 import { ConfigService } from '../../shared/utils/config.service';
 
@@ -16,12 +16,6 @@ import { IngredientPhotoRecognitionResult } from '../models/ingredient-photo-rec
 export class IngredientService extends BaseService {
 
   baseUrl: string = '';
-  private httpOptions = {
-    headers: new HttpHeaders({
-      'Content-Type': 'application/json',
-      'Authorization': `Bearer ${localStorage.getItem('authToken')}`
-    })
-  };
 
   constructor(private http: HttpClient, private configService: ConfigService) {
     super();
@@ -29,7 +23,7 @@ export class IngredientService extends BaseService {
   }
 
   getIngredients(): Observable<Ingredient[]> {
-    return this.http.get<Ingredient[]>(this.baseUrl + "/ingredient/getall", this.httpOptions)
+    return this.http.get<Ingredient[]>(this.baseUrl + "/ingredient/getall")
       .pipe(map(details => {
         return details;
       }, (error: any) => console.log(error, "fails")
@@ -37,7 +31,7 @@ export class IngredientService extends BaseService {
   }
 
   getIngredientsLite(language: string = 'English'): Observable<Ingredient[]> {
-    return this.http.get<Ingredient[]>(this.baseUrl + `/ingredient/getalllite?language=${encodeURIComponent(language)}`, this.httpOptions)
+    return this.http.get<Ingredient[]>(this.baseUrl + `/ingredient/getalllite?language=${encodeURIComponent(language)}`)
       .pipe(map(details => {
         return details;
       }, (error: any) => console.log(error, "fails")
@@ -45,20 +39,20 @@ export class IngredientService extends BaseService {
   }
 
   translate(names: string[], language: string, contexts?: Record<string, string>): Observable<Record<string, string>> {
-    return this.http.post<Record<string, string>>(this.baseUrl + "/ingredient/translate", { names, language, contexts }, this.httpOptions);
+    return this.http.post<Record<string, string>>(this.baseUrl + "/ingredient/translate", { names, language, contexts });
   }
 
   updateTranslation(ingredientName: string, language: string, translatedName: string): Observable<void> {
-    return this.http.post<void>(this.baseUrl + "/ingredient/updatetranslation", { ingredientName, language, translatedName }, this.httpOptions);
+    return this.http.post<void>(this.baseUrl + "/ingredient/updatetranslation", { ingredientName, language, translatedName });
   }
 
   getTranslations(ingredientName: string): Observable<Record<string, string>> {
-    return this.http.get<Record<string, string>>(this.baseUrl + `/ingredient/translations?name=${encodeURIComponent(ingredientName)}`, this.httpOptions);
+    return this.http.get<Record<string, string>>(this.baseUrl + `/ingredient/translations?name=${encodeURIComponent(ingredientName)}`);
   }
 
   getIngredientByName(name: string): Observable<Ingredient> {
     const encodedName = encodeURIComponent(name ?? '');
-    return this.http.get<Ingredient>(this.baseUrl + `/ingredient/getbyname?name=${encodedName}`, this.httpOptions)
+    return this.http.get<Ingredient>(this.baseUrl + `/ingredient/getbyname?name=${encodedName}`)
       .pipe(map(details => {
         return details;
       }, (error: any) => console.log(error, "fails")
@@ -66,7 +60,7 @@ export class IngredientService extends BaseService {
   }
 
   create(ingredient: IngredientCreation): Observable<Ingredient> {
-    return this.http.post<Ingredient>(this.baseUrl + "/ingredient/create", ingredient, this.httpOptions)
+    return this.http.post<Ingredient>(this.baseUrl + "/ingredient/create", ingredient)
       .pipe(map(details => {
         return details;
       }, (error: any) => console.log(error, "fails")
@@ -74,15 +68,15 @@ export class IngredientService extends BaseService {
   }
 
   update(ingredient: Ingredient): Observable<Ingredient> {
-    return this.http.post<Ingredient>(this.baseUrl + "/ingredient/update", ingredient, this.httpOptions);
+    return this.http.post<Ingredient>(this.baseUrl + "/ingredient/update", ingredient);
   }
 
   classifyAll(): Observable<{ updated: number; failed: number }> {
-    return this.http.post<{ updated: number; failed: number }>(this.baseUrl + "/ingredient/classifyall", {}, this.httpOptions);
+    return this.http.post<{ updated: number; failed: number }>(this.baseUrl + "/ingredient/classifyall", {});
   }
 
   deleteIngredients(ingredients: Ingredient[]): Observable<Ingredient[]> {
-    return this.http.post<Ingredient[]>(this.baseUrl + "/ingredient/delete", ingredients, this.httpOptions)
+    return this.http.post<Ingredient[]>(this.baseUrl + "/ingredient/delete", ingredients)
       .pipe(map(ingredients => {
         return ingredients;
       }, (error: any) => console.log(error, "fails")
@@ -91,7 +85,7 @@ export class IngredientService extends BaseService {
 
   regenerateImage(name: string): Observable<any> {
     const encodedName = encodeURIComponent(name ?? '');
-    return this.http.post<any>(this.baseUrl + `/ingredient/regenerateimage?name=${encodedName}`, {}, this.httpOptions)
+    return this.http.post<any>(this.baseUrl + `/ingredient/regenerateimage?name=${encodedName}`, {})
       .pipe(map(result => {
         return result;
       }, (error: any) => console.log(error, "fails")
@@ -99,6 +93,6 @@ export class IngredientService extends BaseService {
   }
 
   recognizeIngredientsFromPhoto(images: { imageBase64: string, contentType: string }[], language: string): Observable<IngredientPhotoRecognitionResult> {
-    return this.http.post<IngredientPhotoRecognitionResult>(this.baseUrl + "/ingredient/recognizephoto", { images, language }, this.httpOptions);
+    return this.http.post<IngredientPhotoRecognitionResult>(this.baseUrl + "/ingredient/recognizephoto", { images, language });
   }
 }

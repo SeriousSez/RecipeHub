@@ -1,3 +1,5 @@
+using RecipeHub.Api.Security;
+using System;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.AspNetCore.Mvc;
@@ -5,7 +7,6 @@ using Microsoft.Extensions.Logging;
 using RecipeHub.ApplicationService.Services;
 using RecipeHub.Domain.Models;
 using RecipeHub.Domain.Responses;
-using System;
 using System.Threading.Tasks;
 
 namespace RecipeHub.Api.Controllers
@@ -30,14 +31,15 @@ namespace RecipeHub.Api.Controllers
         [HttpGet("get")]
         public async Task<IActionResult> Get(string username)
         {
+            if (!IsCurrentUser(username)) return Forbid();
             var cacheVersion = GetFavoriteCacheVersion();
-            var cacheKey = $"favorites:get:{username?.ToLowerInvariant()}:v{cacheVersion}";
+            var cacheKey = $"favorites:get:{User.AccountId()}:v{cacheVersion}";
             if (_memoryCache.TryGetValue(cacheKey, out FavoritesResponse cachedFavorites))
             {
                 return new OkObjectResult(cachedFavorites);
             }
 
-            var favorites = await _favoriteService.Get(username);
+            var favorites = await _favoriteService.Get(Guid.Parse(User.AccountId()));
 
             _memoryCache.Set(cacheKey, favorites, new MemoryCacheEntryOptions
             {
@@ -51,7 +53,8 @@ namespace RecipeHub.Api.Controllers
         [HttpGet("isfavored")]
         public async Task<IActionResult> IsFavored(string username, string title, string creator)
         {
-            var favorites = await _favoriteService.IsFavored(username, title, creator);
+            if (!IsCurrentUser(username)) return Forbid();
+            var favorites = await _favoriteService.IsFavored(Guid.Parse(User.AccountId()), title, creator);
 
             _logger.LogTrace("Favorites fetched! Favorites: {@Favorites}", favorites);
             return new OkObjectResult(favorites);
@@ -65,7 +68,9 @@ namespace RecipeHub.Api.Controllers
                 return BadRequest(ModelState);
             }
 
-            var ingredient = await _favoriteService.Recipe(model);
+            if (!IsCurrentUser(model.UserName)) return Forbid();
+            if (model.Recipe == null) return BadRequest();
+            var ingredient = await _favoriteService.Recipe(Guid.Parse(User.AccountId()), model);
             if (ingredient == null)
                 return BadRequest("Failed to add Recipe to Favorites!");
 
@@ -82,7 +87,9 @@ namespace RecipeHub.Api.Controllers
                 return BadRequest(ModelState);
             }
 
-            var ingredient = await _favoriteService.Ingredient(model);
+            if (!IsCurrentUser(model.UserName)) return Forbid();
+            if (model.Ingredient == null) return BadRequest();
+            var ingredient = await _favoriteService.Ingredient(Guid.Parse(User.AccountId()), model);
             if (ingredient == null)
                 return BadRequest("Failed to add Ingredient to Favorites!");
 
@@ -90,6 +97,9 @@ namespace RecipeHub.Api.Controllers
 
             return new OkResult();
         }
+
+        private bool IsCurrentUser(string username) =>
+            string.Equals(User.Identity.Name, username, StringComparison.OrdinalIgnoreCase);
 
         private int GetFavoriteCacheVersion()
         {

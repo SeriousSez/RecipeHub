@@ -1,3 +1,4 @@
+using System;
 using AutoMapper;
 using Microsoft.Extensions.Logging;
 using RecipeHub.Domain.Entities;
@@ -35,9 +36,9 @@ namespace RecipeHub.ApplicationService.Services
             _mapper = mapper;
         }
 
-        public async Task<FavoritesResponse> Get(string username)
+        public async Task<FavoritesResponse> Get(Guid accountId)
         {
-            var user = await _userRepository.GetByUserName(username);
+            var user = await _userRepository.GetByUserId(accountId);
             var favorites = await _favoriteRepository.GetByUserFull(user);
 
             if (favorites != null)
@@ -46,9 +47,9 @@ namespace RecipeHub.ApplicationService.Services
             return _mapper.Map<FavoritesResponse>(favorites);
         }
 
-        public async Task<bool> IsFavored(string username, string title, string creator)
+        public async Task<bool> IsFavored(Guid accountId, string title, string creator)
         {
-            var user = await _userRepository.GetByUserName(username);
+            var user = await _userRepository.GetByUserId(accountId);
 
             var recipe = await _recipeRepository.GetByTitleAndCreator(title, creator);
             if (recipe == null)
@@ -71,9 +72,9 @@ namespace RecipeHub.ApplicationService.Services
             return await _favoriteRepository.Create(favorites);
         }
 
-        public async Task<FavoritesResponse> Recipe(FavoriteRecipeViewModel model)
+        public async Task<FavoritesResponse> Recipe(Guid accountId, FavoriteRecipeViewModel model)
         {
-            var user = await _userRepository.GetByUserName(model.UserName);
+            var user = await _userRepository.GetByUserId(accountId);
             if (user == null)
                 return null;
 
@@ -109,9 +110,9 @@ namespace RecipeHub.ApplicationService.Services
             return _mapper.Map<FavoritesResponse>(favorites);
         }
 
-        public async Task<FavoritesResponse> Ingredient(FavoriteIngredientViewModel model)
+        public async Task<FavoritesResponse> Ingredient(Guid accountId, FavoriteIngredientViewModel model)
         {
-            var user = await _userRepository.GetByUserName(model.UserName);
+            var user = await _userRepository.GetByUserId(accountId);
             if (user == null)
                 return null;
 

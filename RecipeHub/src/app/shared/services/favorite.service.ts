@@ -7,7 +7,7 @@ import { map } from 'rxjs/operators';
 //import * as _ from 'lodash';
 
 // Add the RxJS Observable operators we need in this app.
-import { HttpClient, HttpHeaders } from '@angular/common/http';
+import { HttpClient } from '@angular/common/http';
 import { FavoriteRecipe } from '../models/favorite-recipe.interface';
 import { FavoriteIngredient } from '../models/favorite-ingredient.interface';
 import { Favorites } from '../models/favorites.interface';
@@ -18,12 +18,6 @@ import { Recipe } from 'src/app/recipe/models/recipe.interface';
 export class FavoriteService extends BaseService {
 
   baseUrl: string = '';
-  private httpOptions = {
-    headers: new HttpHeaders({
-      'Content-Type': 'application/json',
-      'Authorization': `Bearer ${localStorage.getItem('authToken')}`
-    })
-  };
 
   constructor(private http: HttpClient, private configService: ConfigService) {
     super();
@@ -31,7 +25,7 @@ export class FavoriteService extends BaseService {
   }
 
   get(username: string){
-    return this.http.get<Favorites>(this.baseUrl + `/favorite/get?username=${username}`, this.httpOptions)
+    return this.http.get<Favorites>(this.baseUrl + `/favorite/get?username=${encodeURIComponent(username)}`)
       .pipe(map(favorites => {
         return favorites;
       }, (error: any) => console.log(error, "fails")
@@ -39,7 +33,7 @@ export class FavoriteService extends BaseService {
   }
 
   isFavored(username: string, recipe: Recipe){
-    return this.http.get<boolean>(this.baseUrl + `/favorite/isfavored?username=${username}&title=${recipe.title}&creator=${recipe.creator}`, this.httpOptions)
+    return this.http.get<boolean>(this.baseUrl + `/favorite/isfavored?username=${encodeURIComponent(username)}&title=${encodeURIComponent(recipe.title)}&creator=${encodeURIComponent(recipe.creator)}`)
       .pipe(map(favorites => {
         return favorites;
       }, (error: any) => console.log(error, "fails")
@@ -47,7 +41,7 @@ export class FavoriteService extends BaseService {
   }
 
   favoriteRecipe(favoriteRecipe: FavoriteRecipe){
-    return this.http.post<FavoriteRecipe>(this.baseUrl + "/favorite/recipe", favoriteRecipe, this.httpOptions)
+    return this.http.post<FavoriteRecipe>(this.baseUrl + "/favorite/recipe", favoriteRecipe)
       .pipe(map(result => {
         return result;
       }, (error: any) => console.log(error, "fails")
@@ -55,7 +49,7 @@ export class FavoriteService extends BaseService {
   }
 
   favoriteIngredient(favoriteIngredient: FavoriteIngredient){
-    return this.http.post<FavoriteIngredient>(this.baseUrl + "/favorite/ingredient", favoriteIngredient, this.httpOptions)
+    return this.http.post<FavoriteIngredient>(this.baseUrl + "/favorite/ingredient", favoriteIngredient)
       .pipe(map(result => {
         return result;
       }, (error: any) => console.log(error, "fails")

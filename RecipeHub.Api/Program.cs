@@ -4,9 +4,11 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using RecipeHub.ApplicationService.Auth;
 using RecipeHub.Infrastructure;
 using System;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 
 namespace RecipeHub
@@ -15,13 +17,21 @@ namespace RecipeHub
     {
         public static void Main(string[] args)
         {
+            if (args.Length == 1 && args[0] == "--validate-jwt")
+            {
+                var configuration = new ConfigurationBuilder().SetBasePath(AppContext.BaseDirectory)
+                    .AddJsonFile("appsettings.Production.json").Build();
+                _ = new JwtKeyRing(configuration);
+                return;
+            }
+
             RegisterGlobalExceptionHandlers();
 
             try
             {
                 var host = CreateHostBuilder(args).Build();
 
-                MigrateDatabase(host);
+                CheckDatabase(host);
 
                 host.Run();
             }
@@ -68,25 +78,21 @@ namespace RecipeHub
             }
         }
 
-        private static void MigrateDatabase(IHost host)
+        private static void CheckDatabase(IHost host)
         {
-            using (var scope = host.Services.CreateScope())
+            using var scope = host.Services.CreateScope();
+            var services = scope.ServiceProvider;
+            var context = services.GetRequiredService<RecipeHubContext>();
+            var development = services.GetRequiredService<IHostEnvironment>().IsDevelopment();
+            if (!context.Database.IsRelational())
             {
-                var services = scope.ServiceProvider;
-                try
-                {
-                    var context = services.GetRequiredService<RecipeHubContext>();
-                    if (context.Database.IsRelational())
-                    {
-                        context.Database.Migrate();
-                    }
-                }
-                catch (Exception ex)
-                {
-                    var logger = services.GetRequiredService<ILogger<Program>>();
-                    logger.LogError(ex, "An error occurred applying database migrations.");
-                }
+                if (!development) throw new InvalidOperationException("A relational database is required outside development.");
+                return;
             }
+
+            if (development) context.Database.Migrate();
+            else if (context.Database.GetPendingMigrations().Any())
+                throw new InvalidOperationException("Pending migrations require a separately approved database release.");
         }
 
         public static IHostBuilder CreateHostBuilder(string[] args) =>

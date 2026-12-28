@@ -1,5 +1,5 @@
 import { Injectable } from '@angular/core';
-import { HttpClient, HttpHeaders } from '@angular/common/http';
+import { HttpClient } from '@angular/common/http';
 
 import { ConfigService } from '../../shared/utils/config.service';
 
@@ -14,12 +14,6 @@ import { User } from 'src/app/account/models/user.interface';
 export class DashboardService extends BaseService {
 
   baseUrl: string = '';
-  private httpOptions = {
-    headers: new HttpHeaders({
-      'Content-Type': 'application/json',
-      'Authorization': `Bearer ${localStorage.getItem('authToken')}`
-    })
-  };
 
   constructor(private http: HttpClient, private configService: ConfigService) {
     super();
@@ -27,7 +21,7 @@ export class DashboardService extends BaseService {
   }
 
   getUsers(): Observable<User[]> {  
-    return this.http.get<User[]>(this.baseUrl + "/dashboard/getusers", this.httpOptions)
+    return this.http.get<User[]>(this.baseUrl + "/dashboard/getusers")
       .pipe(map(details => {
         return details;
       }, (error: any) => console.log(error, "fails")
@@ -35,7 +29,7 @@ export class DashboardService extends BaseService {
   }
 
   getRoles(): Observable<string[]> {
-  return this.http.get<string[]>(this.baseUrl + "/dashboard/getRoles", this.httpOptions)
+  return this.http.get<string[]>(this.baseUrl + "/dashboard/getRoles")
     .pipe(map(details => {
       return details;
     }, (error: any) => console.log(error, "fails")
@@ -43,7 +37,7 @@ export class DashboardService extends BaseService {
   }
 
   addRole(user: User) {  
-    return this.http.post<User>(this.baseUrl + "/dashboard/addRole", user, this.httpOptions)
+    return this.http.post<User>(this.baseUrl + "/dashboard/addRole", user)
       .pipe(map(details => {
         return details;
       }, (error: any) => console.log(error, "fails")
@@ -51,7 +45,7 @@ export class DashboardService extends BaseService {
   }
 
   deleteUsers(users: User[]): Observable<User[]> {  
-    return this.http.post<User[]>(this.baseUrl + "/dashboard/deleteUsers", users, this.httpOptions)
+    return this.http.post<User[]>(this.baseUrl + "/dashboard/deleteUsers", users)
       .pipe(map(users => {
         return users;
       }, (error: any) => console.log(error, "fails")

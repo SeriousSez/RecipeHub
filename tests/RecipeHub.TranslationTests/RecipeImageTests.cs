@@ -18,6 +18,7 @@ public class RecipeImageTests
     {
         var builder = WebApplication.CreateBuilder();
         builder.Configuration.Sources.Clear();
+        TestJwt.Configure(builder.Configuration);
         new Startup(builder.Configuration).ConfigureServices(builder.Services);
         var options = new DbContextOptionsBuilder<RecipeHubContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options;

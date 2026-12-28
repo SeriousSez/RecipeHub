@@ -1,3 +1,5 @@
+using Microsoft.AspNetCore.Http;
+using System.Security.Claims;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
@@ -137,6 +139,7 @@ public class RecipeTranslationTests
     {
         var builder = WebApplication.CreateBuilder();
         builder.Configuration.Sources.Clear();
+        TestJwt.Configure(builder.Configuration);
         var startup = new Startup(builder.Configuration);
         startup.ConfigureServices(builder.Services);
         var provider = new Provider();
@@ -145,10 +148,19 @@ public class RecipeTranslationTests
         using var scope = app.Services.CreateScope();
         var context = scope.ServiceProvider.GetRequiredService<RecipeHubContext>();
         Assert.True(context.Database.IsInMemory());
-        context.Users.Add(new User { UserName = "author" });
+        var author = new User { UserName = "author" };
+        context.Users.Add(author);
         await context.SaveChangesAsync();
 
         var controller = ActivatorUtilities.CreateInstance<RecipeController>(scope.ServiceProvider);
+        controller.ControllerContext.HttpContext = new DefaultHttpContext
+        {
+            User = new ClaimsPrincipal(new ClaimsIdentity(new[]
+            {
+                new Claim(ClaimTypes.NameIdentifier, author.Id),
+                new Claim(ClaimTypes.Name, author.UserName)
+            }, "Bearer"))
+        };
         var worker = app.Services.GetRequiredService<RecipeTranslationQueue>();
         Assert.Same(worker, app.Services.GetRequiredService<IRecipeTranslationQueue>());
         var created = Assert.IsType<OkObjectResult>(await controller.Create(new RecipeViewModel

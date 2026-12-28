@@ -4,9 +4,8 @@ using RecipeHub.ApplicationService.Interfaces;
 using RecipeHub.Api.Services;
 using System.Linq;
 using RecipeHub.Domain.Models;
-using RecipeHub.Infrastructure.Repositories;
+using RecipeHub.Api.Security;
 using System;
-using System.Security.Claims;
 using System.Threading.Tasks;
 
 namespace RecipeHub.Api.Controllers
@@ -17,21 +16,19 @@ namespace RecipeHub.Api.Controllers
     public class FoodPlanController : Controller
     {
         private readonly IFoodPlanService _foodPlanService;
-        private readonly IUserRepository _userRepository;
 
         private readonly IRecipeTranslationService _translations;
 
-        public FoodPlanController(IFoodPlanService foodPlanService, IUserRepository userRepository, IRecipeTranslationService translations)
+        public FoodPlanController(IFoodPlanService foodPlanService, IRecipeTranslationService translations)
         {
             _translations = translations;
             _foodPlanService = foodPlanService;
-            _userRepository = userRepository;
         }
 
         [HttpGet]
         public async Task<IActionResult> Get(DateTime start, DateTime end, string language = null)
         {
-            var resolvedUserId = await ResolveUserId();
+            var resolvedUserId = User.AccountId();
             if (resolvedUserId == null) return Unauthorized();
             if (end.Date < start.Date) return BadRequest("End date must be on or after start date.");
 
@@ -51,7 +48,7 @@ namespace RecipeHub.Api.Controllers
         {
             if (!IsValid(model, out var validationError)) return BadRequest(validationError);
 
-            var resolvedUserId = await ResolveUserId();
+            var resolvedUserId = User.AccountId();
             if (resolvedUserId == null) return Unauthorized();
 
             var created = await _foodPlanService.Create(resolvedUserId, model);
@@ -65,7 +62,7 @@ namespace RecipeHub.Api.Controllers
         {
             if (!IsValid(model, out var validationError)) return BadRequest(validationError);
 
-            var resolvedUserId = await ResolveUserId();
+            var resolvedUserId = User.AccountId();
             if (resolvedUserId == null) return Unauthorized();
 
             model.Id = id;
@@ -78,7 +75,7 @@ namespace RecipeHub.Api.Controllers
         [HttpDelete("{id}")]
         public async Task<IActionResult> Delete(Guid id)
         {
-            var resolvedUserId = await ResolveUserId();
+            var resolvedUserId = User.AccountId();
             if (resolvedUserId == null) return Unauthorized();
 
             return await _foodPlanService.Delete(resolvedUserId, id) ? Ok() : NotFound();
@@ -118,18 +115,6 @@ namespace RecipeHub.Api.Controllers
             }
 
             return true;
-        }
-
-        private async Task<string> ResolveUserId()
-        {
-            var email = User.FindFirstValue(ClaimTypes.Name);
-            if (!string.IsNullOrWhiteSpace(email))
-            {
-                var user = await _userRepository.GetByEmail(email);
-                if (user != null) return user.Id;
-            }
-
-            return null;
         }
     }
 }

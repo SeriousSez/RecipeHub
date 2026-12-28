@@ -265,6 +265,7 @@ ServiceFabricBackup/
 
 # Local development secrets/config overrides
 RecipeHub.Api/appsettings.Development.local.json
+RecipeHub.Api/appsettings.Production.json
 FakesAssemblies/
 
 # GhostDoc plugin setting file

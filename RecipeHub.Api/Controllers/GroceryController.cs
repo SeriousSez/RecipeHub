@@ -1,3 +1,4 @@
+using RecipeHub.Api.Security;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
@@ -31,7 +32,6 @@ namespace RecipeHub.Api.Controllers
         }
 
         [HttpPost("categoryfeedback")]
-        [AllowAnonymous]
         public async Task<IActionResult> SaveCategoryFeedback([FromBody] GroceryCategoryFeedbackViewModel model)
         {
             if (model == null || (model.Rating != -1 && model.Rating != 1) || string.IsNullOrWhiteSpace(model.IngredientName) || string.IsNullOrWhiteSpace(model.Category) ||
@@ -111,7 +111,7 @@ namespace RecipeHub.Api.Controllers
                 return BadRequest(ModelState);
             }
 
-            if (!await IsOwner(model.UserId.ToString())) return Forbid("Bearer");
+            if (model == null || !User.Owns(model.UserId)) return Forbid("Bearer");
             await _groceryService.Create(model.UserId);
 
             return new OkResult();
@@ -125,23 +125,16 @@ namespace RecipeHub.Api.Controllers
                 return BadRequest(ModelState);
             }
 
-            if (!await IsOwner(model.UserId.ToString())) return Forbid("Bearer");
+            if (model == null || !User.Owns(model.UserId)) return Forbid("Bearer");
             await _groceryService.Create(model.UserId);
 
             return new OkResult();
         }
 
-        private Task<bool> IsOwner(string userId)
-        {
-            var email = User.Identity?.Name;
-            return string.IsNullOrWhiteSpace(email) ? Task.FromResult(false)
-                : _context.Users.AnyAsync(user => user.Email == email && user.Id == userId);
-        }
-
         [HttpGet("getgrocerylists")]
         public async Task<IActionResult> GetGroceryLists(string userId)
         {
-            if (!await IsOwner(userId)) return Forbid("Bearer");
+            if (!User.AccountId().Equals(userId, StringComparison.Ordinal)) return Forbid("Bearer");
             var groceryList = await _groceryService.GetGroceryList(userId);
             if (groceryList == null)
             {

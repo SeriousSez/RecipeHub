@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using RecipeHub.Infrastructure;
@@ -11,6 +12,7 @@ namespace RecipeHub.Api.Controllers
     [Route("api/[controller]")]
     public class HealthController : ControllerBase
     {
+        [AllowAnonymous]
         [HttpGet("ping")]
         public async Task<IActionResult> Ping([FromServices] RecipeHubContext context)
         {

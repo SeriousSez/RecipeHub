@@ -9,7 +9,7 @@ import { map } from 'rxjs/operators';
 //import * as _ from 'lodash';
 
 // Add the RxJS Observable operators we need in this app.
-import { HttpClient, HttpHeaders } from '@angular/common/http';
+import { HttpClient } from '@angular/common/http';
 import { Login } from '../responses/login.interface';
 import { Credentials } from '../models/credentials.interface';
 import { User } from 'src/app/account/models/user.interface';
@@ -28,12 +28,6 @@ import { PublicProfileUpdate } from 'src/app/account/models/public-profile-updat
 export class UserService extends BaseService {
 
   baseUrl: string = '';
-  private httpOptions = {
-    headers: new HttpHeaders({
-      'Content-Type': 'application/json',
-      'Authorization': `Bearer ${localStorage.getItem('authToken')}`
-    })
-  };
 
   // Observable navItem source
   private _authStatus = new BehaviorSubject<boolean>(false);
@@ -55,7 +49,9 @@ export class UserService extends BaseService {
 
   constructor(private http: HttpClient, private configService: ConfigService, private jwtHelper: JwtHelperService) {
     super();
-    this._authStatus.next(!!this.isAuthenticated());
+    // A pre-rotation session cannot identify a user in the new API.
+    if (localStorage.getItem('authToken') && !this.isAuthenticated()) this.logout();
+    this._authStatus.next(this.isAuthenticated());
     this._adminStatus.next(!!this.isAdmin());
     this._identity.next({ userName: this.getUserName(), email: this.getEmail() });
     this._settings.next(this.settings);
@@ -63,30 +59,35 @@ export class UserService extends BaseService {
     this.baseUrl = configService.getApiURI();
 
     var userId = localStorage.getItem('userId');
-    if (userId != null) {
-      this.getSettings(userId).subscribe((settings: UserSettings) => {
-        this.applySettings(settings);
-      }, (error: any) => console.log(error));
+    if (userId && this.isAuthenticated()) {
+      this.getSettings(userId).subscribe({ error: () => {} });
     }
   }
 
   public isAuthenticated(): boolean {
     const token = localStorage.getItem("authToken");
 
-    return token != null && !this.jwtHelper.isTokenExpired(token);
+    if (!token) return false;
+    try {
+      const claims = this.jwtHelper.decodeToken(token);
+      return !!claims?.sub && claims.sub === localStorage.getItem('userId') &&
+        !!claims.exp && !this.jwtHelper.isTokenExpired(token);
+    } catch {
+      return false;
+    }
   }
 
   public isAdmin(): boolean {
     const token = localStorage.getItem("authToken");
-    if (token == null) return false;
+    if (!token || !this.isAuthenticated()) return false;
 
     const decodedToken = this.jwtHelper.decodeToken(token);
     const role = decodedToken['http://schemas.microsoft.com/ws/2008/06/identity/claims/role']
-    return role === 'Admin';
+    return Array.isArray(role) ? role.includes('Admin') : role === 'Admin';
   }
 
   register(userRegistration: UserRegistration, target: string) {
-    return this.http.post<UserRegistration>(this.baseUrl + target, userRegistration, this.httpOptions)
+    return this.http.post<UserRegistration>(this.baseUrl + target, userRegistration)
       .pipe(map(response => {
         return response;
       }, (error: any) => console.log(error, "fails")
@@ -105,9 +106,7 @@ export class UserService extends BaseService {
         this._authStatus.next(this.isAuthenticated());
         this._adminStatus.next(this.isAdmin());
 
-        this.getSettings(response.id).subscribe((settings: UserSettings) => {
-          this.applySettings(settings);
-        }, (error: any) => console.log(error));
+        this.getSettings(response.id).subscribe({ error: () => {} });
 
         return response;
       }, (error: any) => console.log(error, "fails")
@@ -139,20 +138,21 @@ export class UserService extends BaseService {
   }
 
   updatePublicProfile(profile: PublicProfileUpdate): Observable<PublicProfile> {
-    return this.http.put<PublicProfile>(this.baseUrl + '/account/public-profile', profile, this.httpOptions);
+    return this.http.put<PublicProfile>(this.baseUrl + '/account/public-profile', profile);
   }
 
   get(username: string): Observable<User> {
-    return this.http.get<User>(this.baseUrl + `/account/get?username=${username}`).pipe(map(response => {
+    return this.http.get<User>(this.baseUrl + `/account/get?username=${encodeURIComponent(username)}`).pipe(map(response => {
       return response;
     }, (error: any) => console.log(error, "fails")
     ));
   }
 
   update(user: UserUpdate): Observable<User> {
-    return this.http.post<User>(this.baseUrl + "/account/update", user, this.httpOptions)
+    const id = this.getUserId();
+    return this.http.post<User>(this.baseUrl + "/account/update", user)
       .pipe(map(updatedUser => {
-        if (updatedUser) {
+        if (updatedUser && id === this.getUserId()) {
           localStorage.setItem('userName', updatedUser.userName);
           localStorage.setItem('email', updatedUser.email);
           this._identity.next({ userName: updatedUser.userName, email: updatedUser.email });
@@ -163,9 +163,9 @@ export class UserService extends BaseService {
   }
 
   updateSettings(settings: UserSettingsUpdate): Observable<UserSettings> {
-    return this.http.post<UserSettings>(this.baseUrl + "/account/updatesettings", settings, this.httpOptions)
+    return this.http.post<UserSettings>(this.baseUrl + "/account/updatesettings", settings)
       .pipe(map(updatedSettings => {
-        this.applySettings(updatedSettings);
+        if (settings.userId === this.getUserId()) this.applySettings(updatedSettings ?? settings);
         return updatedSettings;
       }, (error: any) => console.log(error, "fails")
       ));
@@ -173,7 +173,7 @@ export class UserService extends BaseService {
 
   getSettings(userId: string): Observable<UserSettings> {
     return this.http.get<UserSettings>(this.baseUrl + `/account/getsettings?userId=${userId}`).pipe(map(response => {
-      this.applySettings(response);
+      if (userId === this.getUserId()) this.applySettings(response);
       return response;
     }, (error: any) => console.log(error, "fails")
     ));
@@ -184,6 +184,7 @@ export class UserService extends BaseService {
     localStorage.removeItem('userId');
     localStorage.removeItem('userName');
     localStorage.removeItem('email');
+    this.applySettings({ preferredLanguage: 'English', theme: 'Light', recipesTheme: 'Pretty', myRecipesTheme: 'Pretty' });
     this._authStatus.next(false);
     this._adminStatus.next(false);
     this._identity.next({ userName: '', email: '' });

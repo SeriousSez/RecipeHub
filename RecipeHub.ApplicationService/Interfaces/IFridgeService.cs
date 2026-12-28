@@ -10,7 +10,7 @@ namespace RecipeHub.ApplicationService.Interfaces
     public interface IFridgeService
     {
         Task<ICollection<FridgeResponse>> Get(Guid userId);
-        Task Add(FridgeModel model);
+        Task Add(FridgeModel model, User owner);
         Task AddHomeFridge(User user);
         Task Retire(Guid fridgeId);
         Task UnRetire(Guid fridgeId);
