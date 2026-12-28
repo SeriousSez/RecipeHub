@@ -568,12 +568,21 @@ jobs:
           # Only use endpoints that read stored translations without queuing generation.
           $catalogue = @((Read-RecipeHubResponse '/recipe/getall').Content | ConvertFrom-Json)
           if (!$catalogue.Count) { throw "Empty catalogue." }
+          $photoIds = @($catalogue | Where-Object { $_.image } | ForEach-Object { $_.id })
           foreach ($language in 'English','Danish') {
             $result = Read-RecipeHubResponse "/recipe/getallwithingredients?language=$language"
             $items = @($result.Content | ConvertFrom-Json)
             if (!$items.Count -or (Compare-Object @($catalogue.id) @($items.id)) -or
-                $result.Content -match 'data:image/' -or ($items | Where-Object { !$_.title -or $null -eq $_.ingredients })) {
+                ($items | Where-Object { !$_.title -or $null -eq $_.ingredients })) {
               throw "Unexpected $language recipe selector payload."
+            }
+            # Authored instructions may contain embedded images. Check the selector photos directly.
+            foreach ($item in $items) {
+              if ($null -eq $item.image -and $item.id -notin $photoIds) { continue }
+              $prefix = [regex]::Escape("$api/recipe/image/$($item.id)?v=")
+              if ([string]$item.image.url -cnotmatch "^$prefix[0-9]+$") {
+                throw "Invalid $language selector photo URL."
+              }
             }
           }
           $groups = $catalogue | Group-Object { $_.id.Substring(0,8) } | Sort-Object Count -Descending
