@@ -77,7 +77,7 @@ public sealed class WeeklyPlanner(RecipeHubContext db)
         return result.ToArray();
     }
 
-    public async Task<object> Review(string owner, WeekProposal p, string match)
+    public async Task<object> Review(string owner, WeekProposal p, string match, bool usePantry = true)
     {
         Validate(p);
         var store = new ShoppingStore(db);
@@ -94,7 +94,7 @@ public sealed class WeeklyPlanner(RecipeHubContext db)
         }
         var pantry = await PantryDocument.Open(db, owner);
         if (p.PantryTag != pantry.Tag) throw new ShoppingError(412, "pantry_changed");
-        var needs = Needs(p, pantry.Items);
+        var needs = Needs(p, usePantry ? pantry.Items : []);
         var week = p.Start.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
         var end = p.Start.AddDays(7);
         var saved = await db.WeeklyMeals.Where(x => x.OwnerId == owner && x.PlannedDate >= p.Start && x.PlannedDate < end)

@@ -1,0 +1,919 @@
+{
+  "tools": [
+    {
+      "name": "list_recipes",
+      "description": "List my recipes, 50 per page. Nutrition is per serving.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100000
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "offset": {
+            "type": "integer"
+          },
+          "recipes": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          }
+        },
+        "required": [
+          "offset",
+          "recipes"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false,
+        "idempotentHint": true
+      },
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "recipes.read"
+          ]
+        }
+      ],
+      "_meta": {
+        "securitySchemes": [
+          {
+            "type": "oauth2",
+            "scopes": [
+              "recipes.read"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "get_recipe",
+      "description": "Get one of my recipes with original yield and ingredients.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "recipeId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "recipeId"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "ingredients": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "ingredients"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false,
+        "idempotentHint": true
+      },
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "recipes.read"
+          ]
+        }
+      ],
+      "_meta": {
+        "securitySchemes": [
+          {
+            "type": "oauth2",
+            "scopes": [
+              "recipes.read"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "get_pantry",
+      "description": "Read my pantry quantities, units and expiry dates.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false,
+        "idempotentHint": true
+      },
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "pantry.read"
+          ]
+        }
+      ],
+      "_meta": {
+        "securitySchemes": [
+          {
+            "type": "oauth2",
+            "scopes": [
+              "pantry.read"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "get_groceries",
+      "description": "Read my synchronized grocery list, 100 contributions per page.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100000
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "offset": {
+            "type": "integer"
+          },
+          "version": {
+            "type": "integer"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          }
+        },
+        "required": [
+          "offset",
+          "version",
+          "items"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false,
+        "idempotentHint": true
+      },
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "groceries.read"
+          ]
+        }
+      ],
+      "_meta": {
+        "securitySchemes": [
+          {
+            "type": "oauth2",
+            "scopes": [
+              "groceries.read"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "get_week",
+      "description": "Read my seven days starting on the given Monday.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "start": {
+            "type": "string",
+            "format": "date",
+            "description": "Monday YYYY-MM-DD in Europe/Copenhagen"
+          }
+        },
+        "required": [
+          "start"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "start": {
+            "type": "string"
+          },
+          "entries": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          }
+        },
+        "required": [
+          "start",
+          "entries"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false,
+        "idempotentHint": true
+      },
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "foodplan.read"
+          ]
+        }
+      ],
+      "_meta": {
+        "securitySchemes": [
+          {
+            "type": "oauth2",
+            "scopes": [
+              "foodplan.read"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "get_preferences",
+      "description": "Read saved planning and shopping preferences and Copenhagen date. Coordinates stay private.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "hasLocation": {
+            "type": "boolean"
+          },
+          "today": {
+            "type": "string"
+          },
+          "timezone": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "hasLocation",
+          "today",
+          "timezone"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false,
+        "idempotentHint": true
+      },
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "preferences.read"
+          ]
+        }
+      ],
+      "_meta": {
+        "securitySchemes": [
+          {
+            "type": "oauth2",
+            "scopes": [
+              "preferences.read"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "search_offers",
+      "description": "Search up to eight items near my saved location. Check validity, membership and coverage.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "ingredients": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            },
+            "minItems": 1,
+            "maxItems": 8
+          }
+        },
+        "required": [
+          "ingredients"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "providers": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "offers": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "storesCovered": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "providers",
+          "offers",
+          "storesCovered"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": true,
+        "idempotentHint": true
+      },
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "preferences.read",
+            "offers.read"
+          ]
+        }
+      ],
+      "_meta": {
+        "securitySchemes": [
+          {
+            "type": "oauth2",
+            "scopes": [
+              "preferences.read",
+              "offers.read"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "prepare_week",
+      "description": "Create a private draft for up to 30 minutes. Use a fresh UUID and reuse it for retries. Includes meals in breakfast, lunch, dinner, snack order, per-adult nutrition, shopping, price gaps and a review link. The owner can approve and save directly in RecipeHub. Never imply a partial price is a total.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "operationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "start": {
+            "type": "string",
+            "format": "date",
+            "description": "Monday YYYY-MM-DD in Europe/Copenhagen"
+          },
+          "language": {
+            "type": "string",
+            "enum": [
+              "en",
+              "da"
+            ]
+          },
+          "budget": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100000,
+            "description": "Optional tighter limit in DKK"
+          }
+        },
+        "required": [
+          "operationId",
+          "start"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "operationId": {
+            "type": "string"
+          },
+          "approved": {
+            "type": "boolean"
+          },
+          "expiresUtc": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "reviewUrl": {
+            "type": "string"
+          },
+          "start": {
+            "type": "string"
+          },
+          "adults": {
+            "type": "integer"
+          },
+          "days": {
+            "type": "array",
+            "minItems": 7,
+            "maxItems": 7,
+            "items": {
+              "type": "array",
+              "minItems": 4,
+              "maxItems": 4,
+              "items": {
+                "type": "object"
+              }
+            }
+          },
+          "report": {
+            "type": "object",
+            "properties": {
+              "dailyPerAdult": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              },
+              "schedule": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              },
+              "providers": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              },
+              "purchases": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              },
+              "meetsTargets": {
+                "type": "boolean"
+              },
+              "checkout": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "remainingBudget": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "pricedSubtotal": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "missing": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "changes": {
+            "type": "object"
+          },
+          "replace": {
+            "type": "boolean"
+          },
+          "blocked": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "operationId",
+          "approved",
+          "expiresUtc",
+          "version",
+          "reviewUrl",
+          "start",
+          "adults",
+          "days",
+          "report",
+          "changes",
+          "replace",
+          "blocked"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": true,
+        "idempotentHint": true
+      },
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "recipes.read",
+            "pantry.read",
+            "groceries.read",
+            "foodplan.read",
+            "preferences.read",
+            "offers.read"
+          ]
+        }
+      ],
+      "_meta": {
+        "securitySchemes": [
+          {
+            "type": "oauth2",
+            "scopes": [
+              "recipes.read",
+              "pantry.read",
+              "groceries.read",
+              "foodplan.read",
+              "preferences.read",
+              "offers.read"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "preview_week",
+      "description": "Read a draft, estimates, changes and approval state. Show the review link to the owner.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "operationId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "operationId"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "operationId": {
+            "type": "string"
+          },
+          "approved": {
+            "type": "boolean"
+          },
+          "expiresUtc": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "reviewUrl": {
+            "type": "string"
+          },
+          "start": {
+            "type": "string"
+          },
+          "adults": {
+            "type": "integer"
+          },
+          "days": {
+            "type": "array",
+            "minItems": 7,
+            "maxItems": 7,
+            "items": {
+              "type": "array",
+              "minItems": 4,
+              "maxItems": 4,
+              "items": {
+                "type": "object"
+              }
+            }
+          },
+          "report": {
+            "type": "object",
+            "properties": {
+              "dailyPerAdult": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              },
+              "schedule": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              },
+              "providers": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              },
+              "purchases": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              },
+              "meetsTargets": {
+                "type": "boolean"
+              },
+              "checkout": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "remainingBudget": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "pricedSubtotal": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "missing": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "changes": {
+            "type": "object"
+          },
+          "replace": {
+            "type": "boolean"
+          },
+          "blocked": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "operationId",
+          "approved",
+          "expiresUtc",
+          "version",
+          "reviewUrl",
+          "start",
+          "adults",
+          "days",
+          "report",
+          "changes",
+          "replace",
+          "blocked"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false,
+        "idempotentHint": true
+      },
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "recipes.read",
+            "pantry.read",
+            "groceries.read",
+            "foodplan.read",
+            "preferences.read",
+            "offers.read"
+          ]
+        }
+      ],
+      "_meta": {
+        "securitySchemes": [
+          {
+            "type": "oauth2",
+            "scopes": [
+              "recipes.read",
+              "pantry.read",
+              "groceries.read",
+              "foodplan.read",
+              "preferences.read",
+              "offers.read"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "save_week",
+      "description": "Only after explicit approval in RecipeHub, commit the reviewed week and groceries together. Retry the same ID after interruptions.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "operationId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "operationId"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "operationId": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer"
+          },
+          "createdUtc": {
+            "type": "string"
+          },
+          "saved": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "operationId",
+          "version",
+          "createdUtc",
+          "saved"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "openWorldHint": false,
+        "idempotentHint": true
+      },
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "recipes.read",
+            "pantry.read",
+            "groceries.read",
+            "foodplan.read",
+            "preferences.read",
+            "offers.read",
+            "foodplan.write",
+            "groceries.write"
+          ]
+        }
+      ],
+      "_meta": {
+        "securitySchemes": [
+          {
+            "type": "oauth2",
+            "scopes": [
+              "recipes.read",
+              "pantry.read",
+              "groceries.read",
+              "foodplan.read",
+              "preferences.read",
+              "offers.read",
+              "foodplan.write",
+              "groceries.write"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "get_receipt",
+      "description": "Recover a committed week and grocery version by operation ID.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "operationId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "operationId"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "operationId": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer"
+          },
+          "createdUtc": {
+            "type": "string"
+          },
+          "saved": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "operationId",
+          "version",
+          "createdUtc",
+          "saved"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false,
+        "idempotentHint": true
+      },
+      "securitySchemes": [
+        {
+          "type": "oauth2",
+          "scopes": [
+            "foodplan.read",
+            "groceries.read"
+          ]
+        }
+      ],
+      "_meta": {
+        "securitySchemes": [
+          {
+            "type": "oauth2",
+            "scopes": [
+              "foodplan.read",
+              "groceries.read"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

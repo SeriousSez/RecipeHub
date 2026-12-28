@@ -38,7 +38,23 @@ if (args.Contains("--serve") && Environment.GetEnvironmentVariable("DEALS_LOCAL_
         new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
     builder.Configuration["ShelfAtlas:ApiKey"] = config.RootElement.GetProperty("ShelfAtlas").GetProperty("ApiKey").GetString();
 }
+var automation = args.Contains("--automation");
+if (automation)
+{
+    builder.Configuration["Assistant:Enabled"] = "true";
+    builder.Configuration["Assistant:Issuer"] = "https://api.example.invalid";
+    builder.Configuration["Assistant:Web"] = "https://web.example.invalid";
+    builder.Configuration["Assistant:ClientId"] = "local-assistant";
+    builder.Configuration["Assistant:Callback"] = "https://client.example.invalid/callback";
+    builder.Configuration["Assistant:Node"] = Environment.GetEnvironmentVariable("FIXTURE_NODE");
+    builder.Configuration["Assistant:Worker"] = Environment.GetEnvironmentVariable("FIXTURE_WORKER");
+}
 startup.ConfigureServices(builder.Services);
+if (automation)
+{
+    builder.Services.AddSingleton<TimeProvider>(new FixtureClock());
+    builder.Services.AddSingleton<IGroceryOfferService, FixturePrices>();
+}
 if (args.Contains("--serve") && Environment.GetEnvironmentVariable("GROCERY_RECORDINGS") is { } captures)
 {
     if (Environment.GetEnvironmentVariable("DEALS_LOCAL_CATALOG") == "1") throw new Exception("Choose live or replay");
@@ -92,7 +108,7 @@ try {
     RecipeHub.Program.CheckDatabase(app);
     throw new Exception("Production accepted pending migrations");
 } catch (InvalidOperationException failure) when (failure.Message.StartsWith("Pending migrations")) {
-    Check((await db.Database.GetPendingMigrationsAsync()).Count() == 4, "Production refuses pending releases and leaves history untouched");
+    Check((await db.Database.GetPendingMigrationsAsync()).Count() == 5, "Production refuses pending releases and leaves history untouched");
 }
 var manager = scope.ServiceProvider.GetRequiredService<UserManager<User>>();
 foreach (var name in new[] { "local", "second", "legacy", "tests", "other", "week", "variety", "expired" }) {
@@ -135,7 +151,7 @@ try {
     await db.Database.MigrateAsync();
     throw new Exception("collision was silently accepted");
 } catch (MySqlException e) when (e.Number == 1050) {
-    Check((await db.Database.GetPendingMigrationsAsync()).Count() == 4 &&
+    Check((await db.Database.GetPendingMigrationsAsync()).Count() == 5 &&
         await Scalar("SELECT COUNT(*) FROM ShoppingLists") == 0 &&
         await Scalar("SELECT COUNT(*) FROM PlannedRecipes") == 14, "partial DDL not stamped, existing plan intact");
     await db.Database.ExecuteSqlRawAsync("DROP TABLE ShoppingContributions, ShoppingLists");
@@ -166,6 +182,7 @@ Check((await db.Database.GetPendingMigrationsAsync()).SequenceEqual(new[] {
     RecipeHub.Infrastructure.Migrations.AddShoppingSync.MigrationId,
     RecipeHub.Infrastructure.Migrations.AddShoppingPreferences.MigrationId,
     RecipeHub.Infrastructure.Migrations.AddWeeklyMealsAndProviderUsage.MigrationId,
+    RecipeHub.Infrastructure.Migrations.AddAssistant.MigrationId,
     RecipeHub.Infrastructure.Migrations.AddRecipeCollections.MigrationId }), "empty sync downgrade");
 // EF's normal migration runner sends each raw SQL operation separately. Run the
 // exact exported batch too, so missing statement delimiters cannot pass unnoticed.
@@ -176,9 +193,9 @@ await using (var scriptConnection = new MySqlConnection(new MySqlConnectionStrin
     await using var batch = new MySqlCommand(upgrade, scriptConnection);
     await batch.ExecuteNonQueryAsync();
 }
-Check(await Scalar("SELECT COUNT(*) FROM __EFMigrationsHistory") == 40 &&
-    await Scalar("SELECT COUNT(*) FROM information_schema.tables WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME IN ('ShoppingLists','ShoppingContributions','ShoppingOperations','ShoppingPreferences','WeeklyMeals','ProviderUsage','RecipeCollections','CollectionRecipes','PrivateRecipes') AND ENGINE='InnoDB'") == 9,
-    "full exported SQL batch creates nine InnoDB tables and exactly four history entries");
+Check(await Scalar("SELECT COUNT(*) FROM __EFMigrationsHistory") == 41 &&
+    await Scalar("SELECT COUNT(*) FROM information_schema.tables WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME IN ('ShoppingLists','ShoppingContributions','ShoppingOperations','ShoppingPreferences','WeeklyMeals','ProviderUsage','AssistantAccounts','AssistantDrafts','RecipeCollections','CollectionRecipes','PrivateRecipes') AND ENGINE='InnoDB'") == 11,
+    "full exported SQL batch creates eleven InnoDB tables and exactly five history entries");
 Check(!(await db.Database.GetPendingMigrationsAsync()).Any() && await db.PlannedRecipes.CountAsync() == 14 &&
     await db.UserSettings.CountAsync() == 8 && await db.RecipeIngredients.CountAsync() == 12, "upgrade, rollback, re-upgrade preserve existing data");
 
@@ -409,6 +426,11 @@ if (!args.Contains("--serve")) {
         Status(await other.PutAsJsonAsync(preferences,location)) == 401, "deleted subject cannot re-create owned data");
 }
 if (!peer.HasExited) { peer.Kill(); await peer.WaitForExitAsync(); }
+if (automation) {
+    var (ownerClient, ownerId) = await Login("variety");
+    var (foreignClient, foreignId) = await Login("second");
+    await AutomationChecks.Run(db, app.Services, ownerClient, ownerId, foreignClient, foreignId);
+}
 try {
     await migrator.MigrateAsync(baseline);
     throw new Exception("Downgrade discarded populated sync tables");

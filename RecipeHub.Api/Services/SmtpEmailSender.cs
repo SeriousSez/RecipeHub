@@ -46,7 +46,7 @@ namespace RecipeHub.Api.Services
                 client.Credentials = new NetworkCredential(_options.Username, _options.Password);
 
             await client.SendMailAsync(message);
-            _logger.LogInformation("Password reset email sent to {Recipient}.", recipient);
+            _logger.LogInformation("Account email sent.");
         }
     }
 }

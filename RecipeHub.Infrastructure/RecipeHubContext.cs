@@ -58,6 +58,8 @@ namespace RecipeHub.Infrastructure
         public DbSet<ShoppingPreference> ShoppingPreferences { get; set; }
         public DbSet<ShoppingContribution> ShoppingContributions { get; set; }
         public DbSet<ShoppingOperation> ShoppingOperations { get; set; }
+        public DbSet<AssistantAccount> AssistantAccounts { get; set; }
+        public DbSet<AssistantDraft> AssistantDrafts { get; set; }
 
         public DbSet<Fridge> Fridges { get; set; }
         public DbSet<FridgeGrocery> FridgeGroceries { get; set; }
@@ -106,6 +108,21 @@ namespace RecipeHub.Infrastructure
             modelBuilder.Entity<RecipeRating>().HasQueryFilter(r => !PrivateRecipes.Any(p => p.RecipeId == r.RecipeId));
             modelBuilder.Entity<RecipeTranslation>().HasQueryFilter(r => !PrivateRecipes.Any(p => p.RecipeId == r.RecipeId));
             modelBuilder.Entity<CollectionRecipe>().HasQueryFilter(r => !PrivateRecipes.Any(p => p.RecipeId == r.RecipeId));
+
+            modelBuilder.Entity<AssistantAccount>(b =>
+            {
+                b.HasKey(x => x.OwnerId);
+                b.HasOne<User>().WithOne().HasForeignKey<AssistantAccount>(x => x.OwnerId).IsRequired();
+                b.Property(x => x.Preferences).HasColumnType("text");
+                b.Property(x => x.Grant).HasColumnType("text");
+            });
+            modelBuilder.Entity<AssistantDraft>(b =>
+            {
+                b.HasKey(x => new { x.OwnerId, x.OperationId });
+                b.HasOne<User>().WithMany().HasForeignKey(x => x.OwnerId).IsRequired();
+                b.Property(x => x.Document).IsRequired().HasColumnType("longtext");
+                b.HasIndex(x => x.ExpiresUtc);
+            });
 
             modelBuilder.Entity<WeeklyMeal>(b =>
             {

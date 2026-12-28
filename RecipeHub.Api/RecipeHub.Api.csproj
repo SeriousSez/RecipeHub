@@ -2,6 +2,9 @@
 
   <PropertyGroup>
     <TargetFramework>net8.0</TargetFramework>
+    <TargetFramework Condition="'$(PilotNet10)' == 'true'">net10.0</TargetFramework>
+    <!-- Preserve the existing query expression overloads for the EF Core 6 provider. -->
+    <LangVersion Condition="'$(PilotNet10)' == 'true'">12.0</LangVersion>
     <UserSecretsId>8cf07122-a635-419c-951f-731ca1cb6fe2</UserSecretsId>
     <AspNetCoreHostingModel>OutOfProcess</AspNetCoreHostingModel>
   </PropertyGroup>
@@ -9,12 +12,13 @@
   <ItemGroup>
     <PackageReference Include="AutoMapper.Extensions.Microsoft.DependencyInjection" Version="12.0.1" />
     <PackageReference Include="FluentValidation.AspNetCore" Version="10.4.0" />
-    <PackageReference Include="Microsoft.AspNetCore.Authentication.Core" Version="2.3.10" />
+    <PackageReference Include="Jint" Version="4.19.0" />
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.Core" Version="2.3.10" Condition="'$(PilotNet10)' != 'true'" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="6.0.36" />
-    <PackageReference Include="Microsoft.AspNetCore.Authentication.OAuth" Version="2.3.10" />
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.OAuth" Version="2.3.10" Condition="'$(PilotNet10)' != 'true'" />
     <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="6.0.36" />
     <PackageReference Include="Microsoft.AspNetCore.Mvc.NewtonsoftJson" Version="6.0.36" />
-    <PackageReference Include="Microsoft.AspNetCore.SignalR.Core" Version="1.2.10" />
+    <PackageReference Include="Microsoft.AspNetCore.SignalR.Core" Version="1.2.10" Condition="'$(PilotNet10)' != 'true'" />
     <PackageReference Include="Microsoft.EntityFrameworkCore" Version="6.0.36" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="6.0.36">
       <PrivateAssets>all</PrivateAssets>
@@ -26,7 +30,9 @@
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
     <PackageReference Include="Microsoft.IdentityModel.Tokens" Version="8.18.0" />
-    <PackageReference Include="MySql.Data" Version="8.4.0" />
+    <!-- Pomelo uses MySqlConnector. Omit the unused second driver on the deployment target. -->
+    <PackageReference Include="MySql.Data" Version="8.4.0" Condition="'$(PilotNet10)' != 'true'" />
+    <PackageReference Include="MySqlConnector" Version="2.6.1" Condition="'$(PilotNet10)' == 'true'" />
     <PackageReference Include="Pomelo.EntityFrameworkCore.MySql" Version="6.0.3" />
     <PackageReference Include="SixLabors.ImageSharp" Version="3.1.12" />
     <PackageReference Include="Swashbuckle.AspNetCore" Version="6.9.0" />
@@ -39,6 +45,9 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Content Include="../.build/assistant/planner.js" Link="planner.js"
+             Condition="'$(IncludeAssistantPlanner)' == 'true'"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Update="appsettings.Production.json" CopyToPublishDirectory="Never" />
     <Content Update="appsettings.Development.local.json" CopyToPublishDirectory="Never" />
     <Content Update="web.config">

@@ -36,6 +36,8 @@ const routes: Routes = [
   { path: 'recipes', loadChildren: () => import('./recipe/recipe.module').then(m => m.RecipeModule) },
   { path: 'grocery', loadChildren: () => import('./grocery/grocery.module').then(m => m.GroceryModule) },
   { path: 'food-plan', component: FoodPlanComponent, canActivate: [AuthGuard] },
+  { path: 'assistant', canActivate: [AuthGuard],
+    loadComponent: () => import('./assistant/assistant.component').then(m => m.AssistantComponent) },
   { path: 'pantry', component: PantryComponent },
   { path: 'fridges', component: FridgesComponent },
   { path: 'profile/:username', component: PublicProfileComponent },

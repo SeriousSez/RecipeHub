@@ -30,6 +30,7 @@ using System.Data.Common;
 using System.IO;
 using Microsoft.AspNetCore.Authorization;
 using RecipeHub.Api.Security;
+using RecipeHub.Api.Assistant;
 using RecipeHub.Api.Services;
 using RecipeHub.Api.Converters;
 using System.Threading.RateLimiting;
@@ -51,6 +52,20 @@ namespace RecipeHub
         public void ConfigureServices(IServiceCollection services)
         {
             services.AddMemoryCache();
+            if (Configuration.GetValue<bool>("Assistant:Enabled"))
+            {
+                services.AddSingleton(AssistantOptions.Load(Configuration));
+                services.AddSingleton(TimeProvider.System);
+                services.AddScoped<AssistantAccess>();
+                services.AddScoped<AssistantPlanning>();
+                services.AddScoped<McpServer>();
+                services.AddSingleton<PlanningWorker>();
+                if (Configuration.GetValue<bool>("Assistant:WeeklyEnabled"))
+                {
+                    services.AddScoped<WeeklySchedule>();
+                    services.AddHostedService<WeeklyService>();
+                }
+            }
             var configuredKeysPath = Configuration["DataProtection:KeysPath"] ?? Path.Combine("App_Data", "DataProtection-Keys");
             var keysPath = Path.IsPathRooted(configuredKeysPath)
                 ? configuredKeysPath
@@ -64,6 +79,9 @@ namespace RecipeHub
             services.AddRateLimiter(options =>
             {
                 options.RejectionStatusCode = 429;
+                options.AddPolicy("Assistant", context => RateLimitPartition.GetFixedWindowLimiter(
+                    context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                    _ => new FixedWindowRateLimiterOptions { PermitLimit = 90, Window = TimeSpan.FromMinutes(1) }));
                 options.AddPolicy("AccountAccess", context => RateLimitPartition.GetFixedWindowLimiter(
                     context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
                     _ => new FixedWindowRateLimiterOptions
@@ -385,12 +403,16 @@ namespace RecipeHub
             app.UseRouting();
             app.UseCors(CorsPolicyName);
             app.UseRateLimiter();
+            if (app.ApplicationServices.GetService<AssistantOptions>() != null)
+                app.Use(AssistantAccess.BoundBody);
             app.UseAuthentication();
             app.UseAuthorization();
 
             app.UseEndpoints(endpoints =>
             {
                 endpoints.MapControllers();
+                if (app.ApplicationServices.GetService<AssistantOptions>() is { } assistant)
+                    AssistantAccess.Map(endpoints, assistant);
                 if (env.IsDevelopment()) endpoints.MapSwagger();
             });
 

@@ -1214,6 +1214,31 @@ namespace RecipeHub.Infrastructure.Migrations
                         .HasForeignKey("OwnerId").OnDelete(DeleteBehavior.Cascade).IsRequired();
                 });
 
+            modelBuilder.Entity("RecipeHub.Domain.Entities.AssistantAccount", b =>
+                {
+                    b.Property<string>("OwnerId").HasColumnType("varchar(255)");
+                    b.Property<string>("Preferences").HasColumnType("text");
+                    b.Property<string>("Grant").HasColumnType("text");
+                    b.HasKey("OwnerId");
+                    b.ToTable("AssistantAccounts");
+                    b.HasOne("RecipeHub.Domain.Entities.User", null).WithOne()
+                        .HasForeignKey("RecipeHub.Domain.Entities.AssistantAccount", "OwnerId")
+                        .OnDelete(DeleteBehavior.Cascade).IsRequired();
+                });
+            modelBuilder.Entity("RecipeHub.Domain.Entities.AssistantDraft", b =>
+                {
+                    b.Property<string>("OwnerId").HasColumnType("varchar(255)");
+                    b.Property<Guid>("OperationId").HasColumnType("char(36)");
+                    b.Property<Guid>("GrantId").HasColumnType("char(36)");
+                    b.Property<DateTime>("ExpiresUtc").HasColumnType("datetime(6)");
+                    b.Property<bool>("Approved").HasColumnType("tinyint(1)");
+                    b.Property<string>("Document").IsRequired().HasColumnType("longtext");
+                    b.HasKey("OwnerId", "OperationId");
+                    b.HasIndex("ExpiresUtc");
+                    b.ToTable("AssistantDrafts");
+                    b.HasOne("RecipeHub.Domain.Entities.User", null).WithMany().HasForeignKey("OwnerId")
+                        .OnDelete(DeleteBehavior.Cascade).IsRequired();
+                });
             modelBuilder.Entity("RecipeHub.Domain.Entities.Grocery.ShoppingPreference", b =>
                 {
                     b.Property<string>("OwnerId").HasColumnType("varchar(255)");

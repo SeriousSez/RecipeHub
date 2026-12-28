@@ -1,0 +1,8 @@
+{
+  "compilerOptions": {
+    "target": "ES2022", "module": "commonjs", "rootDir": "..", "outDir": "../../.build/assistant",
+    "strict": true, "skipLibCheck": true, "resolveJsonModule": true, "types": ["node"],
+    "noEmitOnError": true
+  },
+  "files": ["worker.ts"]
+}

@@ -103,6 +103,13 @@ export function optimize(ingredients: Ingredient[], offers: Offer[], stock: Pant
                          options = defaults(), visits = 2, day = dayInDenmark()) {
     const items = consolidate(ingredients);
     const pantry: Basket['pantry'] = [];
+    const byName = new Map<string, Offer[]>();
+    for (const offer of offers) {
+        const key = normalizedName(offer.ingredientName);
+        const group = byName.get(key);
+        if (group) group.push(offer);
+        else byName.set(key, [offer]);
+    }
     const lots = stock.filter(p => p.amount != null && p.amount > 0 &&
         (!p.expirationDate || p.expirationDate.slice(0, 10) >= day)).map(p => ({ ...p, amount: p.amount! }));
     const rows = items.flatMap(item => {
@@ -117,7 +124,7 @@ export function optimize(ingredients: Ingredient[], offers: Offer[], stock: Pant
         }
         if (needed < item.amount) pantry.push({ name: item.name, amount: item.amount - needed, unit: item.amountType });
         if (needed <= 1e-10 && item.amount > 0) return [];
-        const choices = offers.filter(o => normalizedName(o.ingredientName) === normalizedName(item.name))
+        const choices = (byName.get(normalizedName(item.name)) ?? [])
             .map(o => priceLine({ ...item, amount: needed }, o, options, day)).filter((p): p is Purchase => !!p);
         return [{ name: item.name, choices }];
     });
