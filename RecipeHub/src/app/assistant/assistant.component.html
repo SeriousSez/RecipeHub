@@ -1,8 +1,14 @@
 <main>
-    <a routerLink="/account/settings">← {{ 'account.accountInformation' | translate }}</a>
+    @if (id || request) {
+        <a href="/assistant">← {{ 'assistant.title' | translate }}</a>
+    } @else {
+        <a class="back" routerLink="/food-plan">← {{ 'nav.foodPlan' | translate }}</a>
+    }
     <h1>{{ 'assistant.title' | translate }}</h1>
     @if (status; as s) {
-        <p class="identity">{{ s.username }} @if (request || (s.scopes && !id)) { · {{ s.client }} · {{ s.callback }} }</p>
+        @if (request || id) {
+            <p class="identity">{{ s.username }} @if (request) { · {{ s.client }} · {{ s.callback }} }</p>
+        }
         @if (request && s.requested) {
             <section>
                 <h2>{{ 'assistant.request' | translate }}</h2>
@@ -109,57 +115,148 @@
                 </div>
             </section>
         } @else if (!id && !request) {
-            @if (s.weeklyDraft) {
-                <p role="status"><a [href]="'/assistant?draft=' + s.weeklyDraft">{{ 'assistant.review'|translate }}</a></p>
-            }
-            @if (s.scopes) {
-                <section>
-                    <h2>{{ 'assistant.access'|translate }}</h2>
-                    <p>{{ s.scopes.join(' · ') }}</p>
-                    @if (s.expiresUtc) { <small>{{ 'assistant.expires'|translate }} {{ expiration(s.expiresUtc) }}</small> }
-                    <button class="btn btn-outline-danger" [disabled]="busy" (click)="revoke()">{{ 'assistant.revoke'|translate }}</button>
-                </section>
-            }
-            <section>
-                <h2>{{ 'deal.targets' | translate }}</h2>
-                <p>{{ 'assistant.setup'|translate }} <a routerLink="/food-plan">{{ 'foodPlan.heading'|translate }}</a></p>
-                <div class="fields">
-                    @for (key of fields; track key) {
-                        <label>{{ (key === 'sessions' || key === 'visits' ? 'assistant.' + key : 'deal.' + key)|translate }}
-                            <input type="number" min="1" [(ngModel)]="targets[key]">
-                        </label>
-                    }
-                </div>
-                <label class="avoid">{{ 'deal.avoid'|translate }}<input [(ngModel)]="avoid"></label>
-                <div class="choices">
-                    @for (key of priorities; track key) {
-                        <label><input type="checkbox" [(ngModel)]="targets[key]"> {{ ('assistant.' + key)|translate }}</label>
-                    }
-                    @for (key of switches; track key) {
-                        <label><input type="checkbox" [(ngModel)]="targets[key]"> {{ ('deal.' + key)|translate }}</label>
-                    }
-                </div>
-                @if (s.weeklyEnabled || targets.weekly) {
-                    <h2 class="routine">{{ 'assistant.routine' | translate }}</h2>
-                    <label><input type="checkbox" [(ngModel)]="targets.weekly"> {{ 'assistant.weekly'|translate }}</label>
-                    <p class="note">{{ 'assistant.weeklyInfo'|translate }}</p>
-                    @if (targets.weekly) {
-                        <div class="actions">
-                            <fieldset>
-                                <legend>{{ 'assistant.language' | translate }}</legend>
-                                <label><input type="radio" name="language" [(ngModel)]="targets.language" value="da"> Dansk</label>
-                                <label><input type="radio" name="language" [(ngModel)]="targets.language" value="en"> English</label>
-                            </fieldset>
-                            @if (s.emailEnabled) {
-                                <label><input type="checkbox" [(ngModel)]="targets.notify"> {{ 'assistant.notify'|translate }}</label>
+            <section class="overview">
+                <h2>{{ 'assistant.overview' | translate }}</h2>
+                <dl>
+                    <div>
+                        <dt>{{ 'assistant.routine' | translate }}</dt>
+                        <dd [class.enabled]="scheduled">{{ ('assistant.' + (scheduled ? 'enabled' : s.preferences?.weekly ? 'paused' : 'off')) | translate }}</dd>
+                    </div>
+                    <div>
+                        <dt>{{ 'assistant.next' | translate }}</dt>
+                        <dd>{{ scheduled && s.nextProposalUtc ? expiration(s.nextProposalUtc) : ('assistant.notScheduled' | translate) }}</dd>
+                    </div>
+                    <div>
+                        <dt>{{ 'assistant.email' | translate }}</dt>
+                        <dd [class.enabled]="emailOn">{{ ('assistant.' + (emailOn ? 'enabled' : s.preferences?.notify ? 'paused' : 'off')) | translate }}</dd>
+                    </div>
+                    <div>
+                        <dt>{{ 'assistant.connection' | translate }}</dt>
+                        <dd [class.enabled]="s.scopes">{{ ('assistant.' + (s.scopes ? 'authorized' : 'disconnected')) | translate }}</dd>
+                    </div>
+                </dl>
+                @if (s.weeklyDraft || s.connectedDraft) {
+                    <a class="pending" [href]="'/assistant?draft=' + (s.weeklyDraft || s.connectedDraft)">
+                        {{ 'assistant.review' | translate }} →
+                    </a>
+                }
+            </section>
+            <div class="workspace" (input)="edit()">
+                <section class="preferences">
+                    <h2>{{ 'assistant.preferences' | translate }}</h2>
+                    <p class="note">{{ 'assistant.setup' | translate }}</p>
+                    <fieldset [disabled]="busy">
+                        <div class="fields">
+                            @for (key of fields; track key) {
+                                <label>{{ (key === 'budget' || key === 'sessions' || key === 'visits' ? 'assistant.' + key : 'deal.' + key)|translate }}
+                                    <input type="number" [attr.name]="key" required step="1" [min]="limits[key][0]" [max]="limits[key][1]"
+                                        [attr.aria-invalid]="!!fieldError(key)" [(ngModel)]="targets[key]">
+                                </label>
                             }
                         </div>
-                    }
-                }
-                <div class="actions"><button class="btn btn-primary" [disabled]="busy" (click)="save()">{{ 'assistant.save' | translate }}</button></div>
-            </section>
+                        <label class="avoid">{{ 'deal.avoid'|translate }}<input [(ngModel)]="avoid" [attr.aria-invalid]="error === 'invalid_avoid'"></label>
+                        <div class="choices">
+                            @for (key of priorities; track key) {
+                                <label><input type="checkbox" [(ngModel)]="targets[key]"> {{ ('assistant.' + key)|translate }}</label>
+                            }
+                            @for (key of switches; track key) {
+                                <label><input type="checkbox" [(ngModel)]="targets[key]"> {{ ('deal.' + key)|translate }}</label>
+                            }
+                        </div>
+                    </fieldset>
+                </section>
+                <div class="side">
+                    <section class="automation">
+                        <h2>{{ 'assistant.automation' | translate }}</h2>
+                        <fieldset [disabled]="busy">
+                            <label class="weekly">
+                                <input type="checkbox" [ngModel]="targets.weekly" [disabled]="!s.weeklyEnabled && !targets.weekly"
+                                    (ngModelChange)="toggleWeekly($event)">
+                                {{ 'assistant.weekly'|translate }}
+                            </label>
+                            <p class="note">{{ 'assistant.weeklyInfo'|translate }}</p>
+                            @if (!s.weeklyEnabled) {
+                                <p class="attention">{{ 'assistant.weekly_unavailable' | translate }}</p>
+                            }
+                            @if (targets.weekly) {
+                                <fieldset class="language">
+                                    <legend>{{ 'assistant.language' | translate }}</legend>
+                                    <label><input type="radio" name="language" [(ngModel)]="targets.language" value="da"> Dansk</label>
+                                    <label><input type="radio" name="language" [(ngModel)]="targets.language" value="en"> English</label>
+                                </fieldset>
+                                <label class="notify">
+                                    <input type="checkbox" [(ngModel)]="targets.notify" [disabled]="!s.emailEnabled && !targets.notify">
+                                    {{ 'assistant.notify'|translate }}
+                                </label>
+                                @if (!s.emailEnabled) { <p class="attention">{{ 'assistant.email_unavailable'|translate }}</p> }
+                                @if (s.scheduleIssue === 'renew_schedule' || s.scheduleIssue === 'account_ineligible') {
+                                    <p class="attention">{{ ('assistant.' + s.scheduleIssue)|translate }}</p>
+                                }
+                            } @else if (s.preferences?.weekly) {
+                                <p class="attention">{{ 'assistant.disableInfo'|translate }}</p>
+                            }
+                        </fieldset>
+                        @if (needsLocation) {
+                            <div class="location">
+                                <p class="attention">{{ 'assistant.save_location_first'|translate }}</p>
+                                <app-shopping-location (locationSaved)="locationSaved()"></app-shopping-location>
+                            </div>
+                        } @else if (targets.weekly && s.hasLocation) {
+                            <small>{{ 'assistant.usingLocation' | translate }}</small>
+                        }
+                        @if (dirty && s.weeklyDraft) { <p class="attention">{{ 'assistant.willWithdraw' | translate }}</p> }
+                    </section>
+                    <section class="proposals">
+                        <h2>{{ 'assistant.proposals'|translate }}</h2>
+                        @if (s.proposalStart) {
+                            <strong>{{ day(s.proposalStart,0) }} – {{ day(s.proposalStart,6) }}</strong>
+                            <p class="note">{{ ('assistant.proposal_' + s.proposalState)|translate }}</p>
+                        } @else if (!s.connectedDraft) {
+                            <p class="note">{{ 'assistant.noProposals'|translate }}</p>
+                        }
+                        @if (s.weeklyDraft) {
+                            <a class="review" [href]="'/assistant?draft=' + s.weeklyDraft">{{ 'assistant.review'|translate }} →</a>
+                        }
+                        @if (s.connectedDraft) {
+                            <p class="note">{{ ('assistant.' + (s.connectedApproved ? 'mcpApproved' : 'mcpReady')) | translate }}
+                                @if (s.connectedExpiresUtc) { {{ 'assistant.expires'|translate }} {{ expiration(s.connectedExpiresUtc) }} }
+                            </p>
+                            <a class="review" [href]="'/assistant?draft=' + s.connectedDraft">{{ 'assistant.review'|translate }} →</a>
+                        }
+                    </section>
+                    <section class="connections">
+                        <h2>{{ 'assistant.connections'|translate }}</h2>
+                        @if (s.scopes) {
+                            <strong>{{ 'assistant.authorized'|translate }} · MCP</strong>
+                            <p class="identity">{{ s.client }} · {{ s.callback }}</p>
+                            <details>
+                                <summary>{{ 'assistant.permissions'|translate }}</summary>
+                                <ul>@for (scope of s.scopes; track scope) {
+                                    <li>{{ ('assistant.' + scope.replace('.', '_')) | translate:{days:s.renewalDays} }}</li>
+                                }</ul>
+                            </details>
+                            @if (s.expiresUtc) { <small>{{ 'assistant.expires'|translate }} {{ expiration(s.expiresUtc) }}</small> }
+                            <button class="btn btn-outline-danger" [disabled]="busy" (click)="revoke()">{{ 'assistant.revoke'|translate }}</button>
+                        } @else {
+                            <p class="note">{{ 'assistant.noConnection' | translate }}</p>
+                        }
+                    </section>
+                </div>
+            </div>
+            <div class="save-bar">
+                <div aria-live="polite">
+                    @if (error) { <strong role="alert">{{ ('assistant.' + error)|translate }}</strong> }
+                    @else if (message) { <strong>{{ ('assistant.' + message)|translate }}</strong> }
+                    @if (dirty) { <span class="attention">{{ 'assistant.unsaved' | translate }}</span> }
+                    @else if (!message && !error) { <span>{{ ('assistant.' + (s.preferences ? 'saved' : 'defaults'))|translate }}</span> }
+                </div>
+                <button class="btn btn-primary" [disabled]="busy" (click)="save()">{{ 'assistant.save' | translate }}</button>
+            </div>
         }
     }
-    @if (message) { <p role="status">{{ ('assistant.' + message)|translate }}</p> }
-    @if (message === 'approved') { <a routerLink="/food-plan">{{ 'foodPlan.heading'|translate }}</a> }
+    @if (!status || id || request) {
+        @if (error) { <p role="alert">{{ ('assistant.' + error)|translate }}</p> }
+        @if (message) { <p role="status">{{ ('assistant.' + message)|translate }}</p> }
+        @if (message === 'approved') { <a routerLink="/food-plan">{{ 'foodPlan.heading'|translate }}</a> }
+    }
 </main>

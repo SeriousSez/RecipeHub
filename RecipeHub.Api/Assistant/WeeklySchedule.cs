@@ -18,7 +18,7 @@ namespace RecipeHub.Api.Assistant;
 // Only server code can set this sibling of the saved preferences. It never enters
 // the public Targets DTO, provider payload or the planning input fingerprint.
 internal sealed record WeeklyRun(string Session = null, DateTime Start = default, Guid Id = default,
-    DateTime RetryUtc = default, int Attempts = 0, bool Complete = false);
+    DateTime RetryUtc = default, int Attempts = 0, bool Complete = false, string Outcome = null);
 
 public sealed class WeeklySchedule(RecipeHubContext db, AssistantAccess auth, AssistantOptions options,
     AssistantPlanning planning, IEmailSender mail, ILogger<WeeklySchedule> logger)
@@ -30,6 +30,37 @@ public sealed class WeeklySchedule(RecipeHubContext db, AssistantAccess auth, As
     {
         var local = TimeZoneInfo.ConvertTimeFromUtc(utc, Zone);
         return local.DayOfWeek == DayOfWeek.Sunday && local.Hour >= 9 ? local.Date.AddDays(1) : null;
+    }
+
+    // Use the same Copenhagen window, durable claim and UTC sweep boundaries as Run and Tick.
+    internal static readonly TimeSpan Interval = TimeSpan.FromMinutes(5);
+    internal static DateTime Next(DateTime utc, WeeklyRun run)
+    {
+        var local = TimeZoneInfo.ConvertTimeFromUtc(utc, Zone);
+        var sunday = local.Date.AddDays((7 - (int)local.DayOfWeek) % 7);
+        if (Monday(utc) is { } start)
+        {
+            var claimed = run?.Start == start;
+            if (!claimed || !run.Complete && run.Attempts < 3)
+            {
+                var due = claimed && run.RetryUtc > utc ? run.RetryUtc : utc;
+                var ticks = (due.Ticks + Interval.Ticks - 1) / Interval.Ticks * Interval.Ticks;
+                var sweep = new DateTime(ticks, DateTimeKind.Utc);
+                if (sweep < Midnight(start)) return sweep;
+            }
+            sunday = sunday.AddDays(7);
+        }
+        return TimeZoneInfo.ConvertTimeToUtc(sunday.AddHours(9), Zone);
+    }
+
+    internal static string ProposalState(DateTime now, WeeklyRun run, bool hasDraft, bool scheduled)
+    {
+        if (run.Outcome != null) return run.Outcome;
+        if (run.Complete && !hasDraft) return "expired";
+        if (!scheduled) return "paused";
+        if (hasDraft) return "ready";
+        if (now >= Midnight(run.Start) || run.Attempts >= 3 && now >= run.RetryUtc) return "failed";
+        return "preparing";
     }
 
     internal static Targets TargetsFor(AssistantAccount account) => account?.Preferences == null ? null :
@@ -68,7 +99,7 @@ public sealed class WeeklySchedule(RecipeHubContext db, AssistantAccess auth, As
             if (targets?.Weekly != true || Read(account) is not { } prior ||
                 await auth.Eligible(owner) is not { } user || prior.Session != JwtFactory.SessionVersion(user)) return;
             if (prior.Start == start && (prior.Complete || prior.RetryUtc > auth.Now || prior.Attempts >= 3)) return;
-            if (!await db.ShoppingPreferences.AnyAsync(x => x.OwnerId == owner, stop)) return;
+            if (!await auth.HasLocation(owner)) return;
             run = new(prior.Session, start, Guid.NewGuid(), auth.Now.AddMinutes(30),
                 prior.Start == start ? prior.Attempts + 1 : 1);
             Store(account, targets, run);
@@ -99,7 +130,7 @@ public sealed class WeeklyService(IServiceScopeFactory factory, TimeProvider clo
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        var interval = TimeSpan.FromMinutes(5);
+        var interval = WeeklySchedule.Interval;
         while (!stoppingToken.IsCancellationRequested)
         {
             try { await Tick(stoppingToken); }

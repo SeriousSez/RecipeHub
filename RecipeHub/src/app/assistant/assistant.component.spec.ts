@@ -39,18 +39,79 @@ describe('Assistant consent and review', () => {
     }
     afterEach(() => { http.verify(); fixture.destroy(); sync.pending = 0; });
 
-    it('requires an opt-in, displays the private Sunday link and clears email on opt-out', () => {
+    it('keeps unsaved edits separate from the saved schedule until the server confirms the exact targets', () => {
         const c = open({});
-        http.expectOne(api).flush({weeklyEnabled:true,emailEnabled:true,weeklyDraft:draft});
+        const server = {weeklyEnabled:true,emailEnabled:true,hasLocation:true};
+        http.expectOne(api).flush(server);
         fixture.detectChanges();
-        expect(c.targets.weekly).toBeFalse();
-        expect(fixture.nativeElement.querySelector('[role=status] a').getAttribute('href')).toBe('/assistant?draft='+draft);
-        c.targets.notify = true;
+        expect(c.dirty).toBeFalse();
+        Object.assign(c.targets,{kcalMin:1400,kcalMax:1800,weekly:true,language:'da',notify:true});
+        expect(c.dirty).toBeTrue();
+        expect(c.scheduled).toBeFalse();
         c.save();
         const req = http.expectOne(api + '/preferences');
-        expect(req.request.body.notify).toBeFalse();
-        req.flush(null);
-        expect(c.status?.weeklyDraft).toBeUndefined();
+        expect(req.request.method).toBe('PUT');
+        expect(req.request.body).toEqual({adults:1,budget:460,kcalMin:1400,kcalMax:1800,proteinMin:120,proteinMax:140,
+            minutes:30,distinct:4,sessions:3,visits:2,avoid:['pork','fish'],usePantry:true,useCampaigns:true,
+            economy:true,batch:true,freezer:true,repeatBreakfast:false,repeatSnack:false,weekly:true,language:'da',notify:true});
+        req.flush({...server,preferences:req.request.body,weeklyDraft:draft,nextProposalUtc:'2027-01-03T08:00:00Z'});
+        fixture.detectChanges();
+        expect(c.dirty).toBeFalse();
+        expect(c.scheduled && c.emailOn).toBeTrue();
+        expect(fixture.nativeElement.querySelector('.review').getAttribute('href')).toBe('/assistant?draft='+draft);
+        expect(fixture.nativeElement.textContent).toContain('09:00');
+        c.targets.budget = 500;
+        expect(c.status!.preferences!.budget).toBe(460);
+        expect(c.dirty).toBeTrue();
+    });
+
+    it('preserves edits when the server reports a missing location and when setup completes', () => {
+        const c = open({},'da');
+        const server = {weeklyEnabled:true,emailEnabled:true,hasLocation:true};
+        http.expectOne(api).flush(server);
+        Object.assign(c.targets,{weekly:true,notify:true,kcalMin:1400});
+        c.save();
+        http.expectOne(api + '/preferences').flush({code:'save_location_first'},{status:409,statusText:'Conflict'});
+        expect(c.needsLocation).toBeTrue();
+        expect(c.error).toBe('save_location_first');
+        c.locationSaved();
+        http.expectOne(api).flush(server);
+        expect(c.targets.kcalMin).toBe(1400);
+        expect(c.targets.notify && c.dirty).toBeTrue();
+        expect(c.needsLocation).toBeFalse();
+    });
+
+    it('never drops a requested notification if server email is unavailable', () => {
+        const c = open({});
+        http.expectOne(api).flush({weeklyEnabled:true,emailEnabled:false,hasLocation:true});
+        Object.assign(c.targets,{weekly:true,notify:true});
+        c.save();
+        expect(c.error).toBe('email_unavailable');
+        expect(c.targets.notify).toBeTrue();
+        http.expectNone(api + '/preferences');
+    });
+
+    it('validates ranges and exclusions before any write and retains failed edits', () => {
+        const c = open({});
+        http.expectOne(api).flush({weeklyEnabled:true,emailEnabled:true});
+        c.targets.proteinMin = 141;
+        c.save();
+        expect(c.error).toBe('invalid_protein');
+        c.targets.proteinMin = 0;
+        c.targets.budget = 1.5;
+        c.save();
+        expect(c.error).toBe('invalid_budget');
+        c.targets.budget = 460;
+        c.avoid = 'x'.repeat(61);
+        c.save();
+        expect(c.error).toBe('invalid_avoid');
+        http.expectNone(api + '/preferences');
+        c.avoid = 'fish';
+        c.save();
+        http.expectOne(api + '/preferences').flush({code:'request_failed'},{status:500,statusText:'Failure'});
+        expect(c.error).toBe('serverError');
+        expect(c.dirty).toBeTrue();
+        expect(c.avoid).toBe('fish');
     });
 
     it('displays the server renewal cap during consent', () => {

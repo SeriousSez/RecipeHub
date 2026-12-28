@@ -69,7 +69,9 @@ public sealed record AssistantOptions(string Issuer, string Web, string ClientId
             embedded ? null : Required("Node"),
             embedded ? System.IO.Path.Combine(AppContext.BaseDirectory, "planner.js") : Required("Worker"),
             RenewalDays:renewal,
-            WeeklyEnabled:settings.GetValue<bool>("WeeklyEnabled"), EmailEnabled:config.GetValue<bool>("Email:Enabled"));
+            WeeklyEnabled:settings.GetValue<bool>("WeeklyEnabled"),
+            EmailEnabled:config.GetValue<bool>("Email:Enabled") &&
+                !string.IsNullOrWhiteSpace(config["Email:Host"]) && !string.IsNullOrWhiteSpace(config["Email:FromAddress"]));
     }
 }
 
@@ -136,8 +138,15 @@ public sealed class AssistantAccess(AssistantOptions options, RecipeHubContext d
         owner.MapGet("", (HttpContext http, AssistantAccess a) => a.Status(http));
         owner.MapPost("/consent", (Decision body, HttpContext http, AssistantAccess a) => a.Consent(http, body));
         owner.MapDelete("/grant", (HttpContext http, AssistantAccess a) => a.Revoke(http.User.AccountId()));
-        owner.MapPut("/preferences", (Targets body, HttpContext http, AssistantAccess a) =>
-            a.SavePreferences(http.User.AccountId(), body));
+        owner.MapPut("/preferences", async (Targets body, HttpContext http, AssistantAccess a) =>
+        {
+            try { return await a.SavePreferences(http, body); }
+            catch (ShoppingError e)
+            {
+                a.Audit("preferences", http.User.AccountId(), e.Message);
+                throw;
+            }
+        });
         owner.MapGet("/draft/{id:guid}", (Guid id, HttpContext http, AssistantPlanning p) =>
             p.OwnerReview(http.User.AccountId(), id, null));
         owner.MapPost("/draft/{id:guid}", (Guid id, ReviewDecision body, HttpContext http, AssistantPlanning p) =>
@@ -186,19 +195,52 @@ public sealed class AssistantAccess(AssistantOptions options, RecipeHubContext d
 
     private Pending Request(string id) => id?.Length == 43 ? cache.Get<Pending>("oauth:" + id) : null;
 
+    internal async Task<bool> HasLocation(string owner)
+    {
+        var saved = await db.ShoppingPreferences.AsNoTracking().SingleOrDefaultAsync(x => x.OwnerId == owner);
+        return saved != null && JsonSerializer.Deserialize<Controllers.ShoppingController.Preferences>(saved.Document)
+            is { Latitude: >= -90 and <= 90, Longitude: >= -180 and <= 180, RadiusKm: >= 1 and <= 50 };
+    }
+
+    private string ScheduleIssue(User user, bool hasLocation) =>
+        !options.WeeklyEnabled ? "weekly_unavailable" :
+        user == null ? "account_ineligible" :
+        !hasLocation ? "save_location_first" : null;
+
     private async Task<IResult> Status(HttpContext http)
     {
         var owner = http.User.AccountId();
         var account = await db.AssistantAccounts.FindAsync(owner);
-        var weeklyDraft = await db.AssistantDrafts.AsNoTracking().Where(x => x.OwnerId == owner &&
-            x.GrantId == Guid.Empty && x.ExpiresUtc > Now).Select(x => (Guid?)x.OperationId).FirstOrDefaultAsync();
+        var user = await Eligible(owner);
+        var session = user == null ? null : JwtFactory.SessionVersion(user);
+        var hasLocation = await HasLocation(owner);
+        var preferences = WeeklySchedule.TargetsFor(account);
+        var run = WeeklySchedule.Read(account);
+        var weekly = preferences?.Weekly == true;
+        var issue = ScheduleIssue(user, hasLocation);
+        if (weekly && issue == null && run?.Session != session) issue = "renew_schedule";
+        var now = Now;
         var grant = Active(account);
+        if (grant == null || session == null || grant.Session != session || grant.Generation == 0) grant = null;
+        var grantId = grant?.Id ?? Guid.Empty;
+        var drafts = await db.AssistantDrafts.AsNoTracking().Where(d => d.OwnerId == owner &&
+            (d.GrantId == Guid.Empty || d.GrantId == grantId) && d.ExpiresUtc > now)
+            .OrderByDescending(d => d.ExpiresUtc)
+            .Select(d => new { d.OperationId, d.GrantId, d.Approved, d.ExpiresUtc }).ToListAsync();
+        var sunday = drafts.FirstOrDefault(d => d.GrantId == Guid.Empty && d.OperationId == run?.Id);
+        var connected = drafts.FirstOrDefault(d => d.GrantId != Guid.Empty);
+        var started = run != null && run.Start != default;
+        var proposalState = started ? WeeklySchedule.ProposalState(now, run, sunday != null, weekly && issue == null) : null;
         var pending = Request(http.Request.Query["request"]);
         return Results.Json(new { client = options.ClientId, callback = new Uri(pending?.Callback ?? options.Callback).Authority,
-            options.RenewalDays, options.WeeklyEnabled, options.EmailEnabled, weeklyDraft,
+            options.RenewalDays, options.WeeklyEnabled, options.EmailEnabled, hasLocation, scheduleIssue = issue,
+            nextProposalUtc = weekly && issue == null ? WeeklySchedule.Next(now, run) : (DateTime?)null,
+            proposalState, proposalStart = started ? run.Start : (DateTime?)null,
+            weeklyDraft = weekly && issue == null ? sunday?.OperationId : null,
+            connectedDraft = connected?.OperationId, connectedApproved = connected?.Approved,
+            connectedExpiresUtc = connected == null ? (DateTime?)null : DateTime.SpecifyKind(connected.ExpiresUtc, DateTimeKind.Utc),
             username = http.User.Identity.Name, scopes = grant?.Scopes, grant?.ExpiresUtc,
-            requested = pending?.Scopes, preferences = account?.Preferences == null ? null :
-                JsonSerializer.Deserialize<Targets>(account.Preferences) });
+            requested = pending?.Scopes, preferences });
     }
 
     public async Task<Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction> Lock(string owner)
@@ -219,27 +261,35 @@ public sealed class AssistantAccess(AssistantOptions options, RecipeHubContext d
         return account;
     }
 
-    private async Task<IResult> SavePreferences(string owner, Targets value)
+    private async Task<IResult> SavePreferences(HttpContext http, Targets value)
     {
         value.Validate();
+        var owner = http.User.AccountId();
         await using var tx = await Lock(owner);
-        var account = await Account(owner);
-        if (value.Weekly && (!options.WeeklyEnabled || value.Notify && !options.EmailEnabled ||
-            !await db.ShoppingPreferences.AnyAsync(x => x.OwnerId == owner)))
-            throw new ShoppingError(409, "weekly_unavailable");
         var user = value.Weekly ? await Eligible(owner) : null;
-        if (value.Weekly && user == null) return Results.Unauthorized();
-        var schedule = WeeklySchedule.Read(account);
+        if (value.Weekly)
+        {
+            var issue = ScheduleIssue(user, await HasLocation(owner));
+            if (issue != null) throw new ShoppingError(409, issue);
+            if (value.Notify && !options.EmailEnabled) throw new ShoppingError(409, "email_unavailable");
+        }
+        var account = await Account(owner);
+        var schedule = WeeklySchedule.Read(account) ?? new WeeklyRun();
         var session = user == null ? null : JwtFactory.SessionVersion(user);
-        if (!value.Weekly || schedule?.Session != session ||
+        if (!value.Weekly || schedule.Session != session ||
             JsonSerializer.Serialize(value) != JsonSerializer.Serialize(WeeklySchedule.TargetsFor(account)))
-            await db.Database.ExecuteSqlInterpolatedAsync(
+        {
+            var removed = await db.Database.ExecuteSqlInterpolatedAsync(
                 $"DELETE FROM AssistantDrafts WHERE OwnerId = {owner} AND GrantId = {Guid.Empty}");
-        WeeklySchedule.Store(account, value, (schedule ?? new WeeklyRun()) with { Session = session });
+            if (removed > 0 && schedule.Complete && Now < WeeklySchedule.Midnight(schedule.Start))
+                schedule = schedule with { Outcome = "withdrawn" };
+        }
+        WeeklySchedule.Store(account, value, schedule with { Session = session });
         await db.SaveChangesAsync();
+        var result = await Status(http);
         await tx.CommitAsync();
         Audit("preferences", owner, "saved");
-        return Results.Ok();
+        return result;
     }
 
     internal async Task<User> Eligible(string owner)

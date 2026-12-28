@@ -2,7 +2,12 @@
     <header class="food-plan-header">
         <div>
             <p class="food-plan-kicker">{{ 'foodPlan.kicker' | translate }}</p>
-            <h1>{{ 'foodPlan.heading' | translate }}</h1>
+            <div class="plan-title">
+                <h1>{{ 'foodPlan.heading' | translate }}</h1>
+                <a class="assistant-shortcut" routerLink="/assistant">
+                    <i class="fas fa-utensils" aria-hidden="true"></i>{{ 'assistant.title' | translate }}
+                </a>
+            </div>
             <p>{{ 'foodPlan.description' | translate }}</p>
             <div class="food-plan-metrics" aria-label="Food plan summary">
                 <span *ngIf="!loading && !planFailed"><strong>{{ plannedCount }}</strong> {{ 'foodPlan.plannedCountLabel' | translate }}</span>

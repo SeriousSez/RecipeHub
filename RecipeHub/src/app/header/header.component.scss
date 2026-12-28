@@ -221,6 +221,18 @@
   padding: 0.65rem 1rem;
 }
 
+[aria-labelledby="profileDropdown"] {
+  max-height: calc(100dvh - 84px);
+  overflow-y: auto;
+
+  i {
+    width: 1.15rem;
+    margin-right: .65rem;
+    text-align: center;
+    color: inherit;
+  }
+}
+
 .dropdown-item:active,
 .dropdown-item.active {
   background-color: #1d4ed8;

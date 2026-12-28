@@ -84,12 +84,22 @@ public sealed record Targets(int Adults, int Budget, int KcalMin, int KcalMax, i
 {
     public void Validate()
     {
-        if (Adults is < 1 or > 10 || Budget is < 1 or > 100000 || KcalMin < 1 || KcalMax > 20000 ||
-            KcalMin > KcalMax || ProteinMin < 0 || ProteinMin > ProteinMax || ProteinMax > 2000 ||
-            Distinct is < 1 or > 6 || Minutes is < 1 or > 1440 || Sessions is < 1 or > 7 ||
-            Visits is < 1 or > 2 || Language is not ("en" or "da") || Notify && !Weekly ||
-            Avoid is not { Length: <= 30 } ||
-            Array.Exists(Avoid, word => string.IsNullOrWhiteSpace(word) || word.Length > 60 || Array.Exists(word.ToCharArray(), char.IsControl)))
-            throw new ShoppingError(400, "invalid_preferences");
+        static void Require(bool valid, string code)
+        {
+            if (!valid) throw new ShoppingError(400, code);
+        }
+        Require(Adults is >= 1 and <= 10, "invalid_adults");
+        Require(Budget is >= 1 and <= 100000, "invalid_budget");
+        Require(KcalMin >= 1 && KcalMin <= KcalMax && KcalMax <= 20000, "invalid_calories");
+        Require(ProteinMin >= 0 && ProteinMin <= ProteinMax && ProteinMax <= 2000, "invalid_protein");
+        Require(Distinct is >= 1 and <= 6, "invalid_distinct");
+        Require(Minutes is >= 1 and <= 1440, "invalid_minutes");
+        Require(Sessions is >= 1 and <= 7, "invalid_sessions");
+        Require(Visits is >= 1 and <= 2, "invalid_visits");
+        Require(Language is "en" or "da", "invalid_language");
+        Require(!Notify || Weekly, "notify_requires_weekly");
+        Require(Avoid is { Length: <= 30 } && Array.TrueForAll(Avoid, word =>
+            !string.IsNullOrWhiteSpace(word) && word.Length <= 60 && !Array.Exists(word.ToCharArray(), char.IsControl)),
+            "invalid_avoid");
     }
 }

@@ -61,13 +61,7 @@
             @if (location.authenticated) {
                 <div class="actions">
                     <button class="btn btn-brand-alt" type="button" [disabled]="!location.place || busy || location.loading" (click)="save()">{{ 'deal.save' | translate }}</button>
-                    @for (key of costs; track key) {
-                    <label>{{ ('deal.' + key) | translate }}
-                        <input type="number" min="0" max="10000" step=".5" [(ngModel)]="location.options[key]"
-                            (ngModelChange)="location.reset()" style="width:6rem">
-                    </label>
-                }
-                @if (location.saved) {
+                    @if (location.saved) {
                         <button class="btn btn-outline-secondary" type="button" [disabled]="busy" (click)="save(true)">{{ 'deal.forget' | translate }}</button>
                     }
                 </div>

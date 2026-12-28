@@ -1,10 +1,14 @@
-param([switch]$Serve, [switch]$Collections, [switch]$Studio, [switch]$Automation, [switch]$Net10)
+param([switch]$Serve, [switch]$Collections, [switch]$Studio, [switch]$Automation, [switch]$Preferences, [switch]$Net10)
 $ErrorActionPreference = 'Stop'
 $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
-if ($Automation) {
+if ($Automation -or $Preferences) {
     $frontend = (Resolve-Path "$PSScriptRoot/../../RecipeHub").Path
     npm --prefix $frontend run build-assistant
     if ($LASTEXITCODE) { throw 'Worker build failed' }
+    if ($Preferences) {
+        npm --prefix $frontend run build-prod
+        if ($LASTEXITCODE) { throw 'Frontend build failed' }
+    }
     $env:FIXTURE_NODE = (Get-Command node).Source
     $env:FIXTURE_WORKER = (Resolve-Path "$PSScriptRoot/../../.build/assistant/assistant/worker.js").Path
 }
@@ -24,6 +28,16 @@ try {
         Start-Sleep 1
     }
     if ($LASTEXITCODE) { throw 'The disposable MySQL instance did not become ready' }
+    if ($Preferences) {
+        $env:FIXTURE_SIGNER = [Convert]::ToBase64String([System.Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
+        Copy-Item "$PSScriptRoot/../../.build/assistant/planner.js" "$PSScriptRoot/bin/Release/$target/planner.js" -Force
+        foreach ($stage in 'setup','nav','restart','noemail','sunday','desktop','summer') {
+            # Fresh worker process for every stage, same private MySQL instance and signing key.
+            dotnet "$PSScriptRoot/bin/Release/$target/RecipeHub.GroceryChecks.dll" --preferences-fixture $stage
+            if ($LASTEXITCODE) { throw "Assistant fixture failed in $stage" }
+        }
+        return
+    }
     $options = @()
     if ($Serve) { $options += '--serve' }
     if ($Collections -or $Studio) { $options += '--collections' }
@@ -51,6 +65,7 @@ test "$(sha256sum < /tmp/shopping_fixture.data)" = "$(sha256sum < /tmp/rehearsal
     }
 } finally {
     docker stop $id | Out-Null
+    if ($Preferences) { $env:FIXTURE_SIGNER = $null }
     $env:MYSQL_PASSWORD = $null
     $env:MYSQL_ROOT_PASSWORD = $null
 }

@@ -38,7 +38,8 @@ if (args.Contains("--serve") && Environment.GetEnvironmentVariable("DEALS_LOCAL_
         new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
     builder.Configuration["ShelfAtlas:ApiKey"] = config.RootElement.GetProperty("ShelfAtlas").GetProperty("ApiKey").GetString();
 }
-var automation = args.Contains("--automation");
+var preferencesFixture = args.Contains("--preferences-fixture");
+var automation = preferencesFixture || args.Contains("--automation");
 if (automation)
 {
     builder.Configuration["Assistant:Enabled"] = "true";
@@ -49,7 +50,19 @@ if (automation)
     builder.Configuration["Assistant:Node"] = Environment.GetEnvironmentVariable("FIXTURE_NODE");
     builder.Configuration["Assistant:Worker"] = Environment.GetEnvironmentVariable("FIXTURE_WORKER");
 }
+if (preferencesFixture)
+{
+    builder.Configuration["JWTSettings:SigningKeyBase64"] = Environment.GetEnvironmentVariable("FIXTURE_SIGNER");
+    builder.Configuration["Assistant:ClientId"] = RecipeHub.Api.Assistant.AssistantOptions.DesktopId;
+    builder.Configuration["Assistant:WeeklyEnabled"] = "true";
+    builder.Configuration["Assistant:Embedded"] = "true";
+    builder.Configuration["Email:Host"] = "mail.example.invalid";
+    builder.Configuration["Email:FromAddress"] = "fixture@example.invalid";
+    builder.Configuration["Email:Enabled"] = (!args.Contains("noemail")).ToString();
+}
 startup.ConfigureServices(builder.Services);
+if (preferencesFixture)
+    builder.Services.AddSingleton<RecipeHub.ApplicationService.Interfaces.IEmailSender, FixtureMail>();
 if (automation)
 {
     builder.Services.AddSingleton<TimeProvider>(new FixtureClock());
@@ -79,6 +92,11 @@ if (args.Contains("--peer")) {
 }
 using var scope = app.Services.CreateScope();
 var db = scope.ServiceProvider.GetRequiredService<RecipeHubContext>();
+if (preferencesFixture)
+{
+    await PreferenceFixture.Run(app, db, scope.ServiceProvider.GetRequiredService<UserManager<User>>(), args[1]);
+    return;
+}
 void Check(bool ok, string message) {
     if (!ok) throw new Exception(message);
     Console.WriteLine("PASS " + message);

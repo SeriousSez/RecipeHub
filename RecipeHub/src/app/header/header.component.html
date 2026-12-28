@@ -49,10 +49,12 @@
           <span class="user-email">{{ email }}</span>
         </button>
         <ul class="dropdown-menu dropdown-menu-end text-small" aria-labelledby="profileDropdown">
-          <li><a class="dropdown-item" routerLink="/collections" (click)="closeProfileMenu()">{{ 'books.mine' | translate }}</a></li>
-          <li><a class="dropdown-item" routerLink="account/profile" (click)="closeProfileMenu()">{{ 'nav.profile' | translate }}</a></li>
-          <li><a class="dropdown-item" routerLink="account/recipes" (click)="closeProfileMenu()">{{ 'nav.myRecipes' | translate }}</a></li>
-          <li><a class="dropdown-item" routerLink="account/settings" (click)="closeProfileMenu()">{{ 'nav.settings' | translate }}</a></li>
+          <li><a class="dropdown-item" routerLink="/assistant" (click)="closeProfileMenu()"><i class="fas fa-utensils" aria-hidden="true"></i>{{ 'assistant.title' | translate }}</a></li>
+          <li><a class="dropdown-item" routerLink="/collections" (click)="closeProfileMenu()"><i class="fas fa-book-open" aria-hidden="true"></i>{{ 'books.mine' | translate }}</a></li>
+          <li><a class="dropdown-item" routerLink="account/profile" (click)="closeProfileMenu()"><i class="fas fa-user" aria-hidden="true"></i>{{ 'nav.profile' | translate }}</a></li>
+          <li><a class="dropdown-item" routerLink="/studio" (click)="closeProfileMenu()"><i class="fas fa-palette" aria-hidden="true"></i>{{ 'studio.name' | translate }}</a></li>
+          <li><a class="dropdown-item" routerLink="account/recipes" (click)="closeProfileMenu()"><i class="fas fa-book-open" aria-hidden="true"></i>{{ 'nav.myRecipes' | translate }}</a></li>
+          <li><a class="dropdown-item" routerLink="account/settings" (click)="closeProfileMenu()"><i class="fas fa-cog" aria-hidden="true"></i>{{ 'nav.settings' | translate }}</a></li>
           <li>
             <hr class="dropdown-divider">
           </li>

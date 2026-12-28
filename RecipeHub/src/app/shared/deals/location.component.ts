@@ -8,6 +8,7 @@ import { hasChain } from './basket';
     templateUrl: './location.component.html', styleUrls: ['./deals.css']
 })
 export class LocationComponent implements OnDestroy {
+    @Output() locationSaved = new EventEmitter<void>();
     @Output() locationChanged = new EventEmitter<void>();
     readonly chains = ['Netto', 'Rema 1000', 'Lidl', '365discount', 'Føtex', 'Bilka', 'SuperBrugsen',
         'Kvickly', 'Meny', 'Spar', 'Min Købmand', "Dagli'Brugsen", 'Løvbjerg'];
@@ -50,6 +51,7 @@ export class LocationComponent implements OnDestroy {
     save(remove = false) {
         this.busy = true;
         this.request = this.location.save(remove).pipe(finalize(() => this.busy = false)).subscribe({
+            next: () => { if (!remove && this.location.saved) this.locationSaved.emit(); },
             error: () => this.location.notice = 'saveFailed'
         });
     }

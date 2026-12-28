@@ -254,6 +254,12 @@ public sealed class AssistantPlanning(RecipeHubContext db, AssistantAccess auth,
         if (decision == null) return Results.Json(Present(row));
         if (decision.Approve == null || decision.Version != ShoppingStore.Hash(row.Document)) throw Stale();
         var data = Data(row);
+        if (row.GrantId == Guid.Empty && (!decision.Approve.Value || save))
+        {
+            // Update the private status in the same transaction as the decision.
+            WeeklySchedule.Store(account, WeeklySchedule.TargetsFor(account),
+                WeeklySchedule.Read(account) with { Outcome = save ? "saved" : "discarded" });
+        }
         if (!decision.Approve.Value) db.Remove(row);
         else
         {

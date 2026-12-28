@@ -31,6 +31,15 @@
     text-transform: uppercase;
 }
 
+.plan-title { display:flex; flex-wrap:wrap; align-items:center; gap:.65rem 1rem; }
+.assistant-shortcut {
+    display:inline-flex; align-items:center; gap:.6rem; padding:.55rem .9rem;
+    font-size:.94rem; font-weight:700; color:#09665b; background:#e2f6ef;
+    border:1px solid #a3d8ca; border-radius:.65rem; text-decoration:none; min-height:42px;
+}
+.assistant-shortcut:hover, .assistant-shortcut:focus-visible { text-decoration:underline; }
+:host-context([data-theme=dark]) .assistant-shortcut { color:#99f6e4; background:#134e4a; border-color:#287e76; }
+
 .food-plan-header h1 {
     margin: 0;
     color: #0f172a;
