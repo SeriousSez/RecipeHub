@@ -379,7 +379,7 @@
         "ingredients": {},
         "usePantry": "Use pantry stock", "useCampaigns": "Check current campaigns", "economy": "Give lower prices extra weight",
         "request": "Connect this assistant?",
-        "disclosure": "Only continue if you started this connection. The assistant receives the data listed below. Connecting replaces any previous grant. You can revoke access under Connected applications. Saving meals and groceries always requires a separate review here.",
+        "disclosure": "Only continue if you started this connection. The assistant receives the data listed below. Reconnecting replaces this app’s previous grant. You can revoke access under Connected applications. Saving meals and groceries always requires a separate review here.",
         "recipes_read": "Read your recipes and instructions",
         "pantry_read": "Read pantry amounts and dates",
         "groceries_read": "Read your synchronized grocery list",

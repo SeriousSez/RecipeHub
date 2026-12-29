@@ -242,8 +242,8 @@ public sealed class AssistantPlanning(RecipeHubContext db, AssistantAccess auth,
         var user = await auth.Eligible(owner) ?? throw Missing();
         if (save && await Operation(owner, id) != null) return Results.Json(await Receipt(owner, id));
         var account = await db.AssistantAccounts.FindAsync(owner);
-        var grant = auth.Active(account);
         var row = await db.AssistantDrafts.FindAsync(owner, id) ?? throw Missing();
+        var grant = auth.Grants(account).Values.SingleOrDefault(g => g.Id == row.GrantId && g.Generation > 0);
         if (row.ExpiresUtc <= auth.Now) throw Missing();
         if (row.GrantId == Guid.Empty)
         {

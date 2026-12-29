@@ -325,6 +325,7 @@ async function desktop() {
     assert.equal((await call('get_week', { start: '2027-01-04' })).entries.length, 28);
     assert.ok((await call('get_groceries')).items.length > 0);
     assert.equal((await call('get_pantry')).items.length, 0);
+    await require('./desktop-oauth.cjs')(p, api, site, await headers(), wanted, { client_id, redirect_uri }, rpc);
     await p.goto(site + '/assistant');
     await p.locator('.connections details summary').click();
     await shot('mcp-authorized');

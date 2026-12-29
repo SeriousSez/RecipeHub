@@ -68,8 +68,10 @@ static class PreferenceFixture
         await app.StopAsync();
         if (browser.ExitCode != 0) throw new Exception("Chrome checks failed in " + stage);
         var prices = (FixturePrices)app.Services.GetRequiredService<RecipeHub.Api.Services.IGroceryOfferService>();
-        var expected = stage == "sunday" ? 2 : 0;
-        if (prices.Calls != expected || mail.Proposals != expected)
+        // Desktop prepares one private draft per client. Only Sunday sends mail.
+        var expectedPrices = stage is "sunday" or "desktop" ? 2 : 0;
+        var expectedMail = stage == "sunday" ? 2 : 0;
+        if (prices.Calls != expectedPrices || mail.Proposals != expectedMail)
             throw new Exception("Unexpected fixture price calls or notifications");
         Console.WriteLine($"PASS {stage} with {prices.Calls} fixture price calls and {mail.Proposals} captured proposals");
     }

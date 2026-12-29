@@ -226,18 +226,19 @@
                     </section>
                     <section class="connections">
                         <h2>{{ 'assistant.connections'|translate }}</h2>
-                        @if (s.scopes) {
+                        @for (connection of s.connections; track connection.client) {
+                            @if (!$first) { <hr> }
                             <strong>{{ 'assistant.authorized'|translate }} · MCP</strong>
-                            <p class="identity">{{ s.client }} · {{ s.callback }}</p>
+                            <p class="identity">{{ connection.client }} · {{ connection.callback }}</p>
                             <details>
                                 <summary>{{ 'assistant.permissions'|translate }}</summary>
-                                <ul>@for (scope of s.scopes; track scope) {
+                                <ul>@for (scope of connection.scopes; track scope) {
                                     <li>{{ ('assistant.' + scope.replace('.', '_')) | translate:{days:s.renewalDays} }}</li>
                                 }</ul>
                             </details>
-                            @if (s.expiresUtc) { <small>{{ 'assistant.expires'|translate }} {{ expiration(s.expiresUtc) }}</small> }
-                            <button class="btn btn-outline-danger" [disabled]="busy" (click)="revoke()">{{ 'assistant.revoke'|translate }}</button>
-                        } @else {
+                            <small>{{ 'assistant.expires'|translate }} {{ expiration(connection.expiresUtc) }}</small>
+                            <button class="btn btn-outline-danger" [disabled]="busy" (click)="revoke(connection.client)">{{ 'assistant.revoke'|translate }}</button>
+                        } @empty {
                             <p class="note">{{ 'assistant.noConnection' | translate }}</p>
                         }
                     </section>

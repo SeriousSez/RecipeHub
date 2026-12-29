@@ -17,8 +17,12 @@ type Preferences = Omit<ReturnType<typeof example>, 'days'> & {
     sessions:number; visits:number; avoid:string[]; usePantry:boolean; useCampaigns:boolean;
     weekly:boolean; language:'en'|'da'; notify:boolean;
 };
+interface Connection {
+    client:string; callback:string; scopes:string[]; expiresUtc:string;
+}
 interface Status {
     username:string; client:string; callback:string; scopes?:string[]; requested?:string[];
+    connections:Connection[];
     preferences?: Preferences; expiresUtc?:string;
     weeklyEnabled:boolean; emailEnabled:boolean; weeklyDraft?:string; renewalDays:number;
     hasLocation:boolean; scheduleIssue?:string; nextProposalUtc?:string;
@@ -199,10 +203,9 @@ export class AssistantComponent implements OnInit, OnDestroy {
         this.run(this.http.post<{redirect:string}>(this.api + '/consent', { request:this.request, allow }),
             response => window.location.replace(response.redirect));
     }
-    revoke() {
-        this.run(this.http.delete(this.api + '/grant'), () => {
-            this.status!.scopes = undefined;
-            this.status!.connectedDraft = undefined;
+    revoke(client:string) {
+        this.run(this.http.delete<Status>(this.api + '/grant', {params:{client_id:client}}), status => {
+            this.status = status;
             this.message = 'revoked';
         });
     }

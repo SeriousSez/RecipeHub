@@ -31,14 +31,19 @@ public sealed record AssistantOptions(string Issuer, string Web, string ClientId
     string Node, string Worker, int AccessSeconds = 600, int RenewalDays = 30,
     bool WeeklyEnabled = false, bool EmailEnabled = false)
 {
-    // Pinned, reviewed metadata for the issuer-bound OpenAI desktop client.
-    // No arbitrary client URL is fetched, and no open registration endpoint is needed.
+    // Pinned fields from the two OpenAI client documents. Both support "none"
+    // with PKCE. The URL is an exact identifier, never an outbound request.
     public const string DesktopId = "https://chatgpt.com/oauth/codex/client.json";
     public const string DesktopCallback = "http://127.0.0.1/callback";
+    public const string ChatGptId = "https://chatgpt.com/oauth/client.json";
+    public const string ChatGptCallback = "https://chatgpt.com/connector_platform_oauth_redirect";
     public bool Desktop => ClientId == DesktopId;
-    public bool AcceptsCallback(string value)
+    public bool AcceptsClient(string id) => id == ClientId || (Desktop && id == ChatGptId);
+    public string RegisteredCallback(string id) => Desktop && id == ChatGptId ? ChatGptCallback : Callback;
+    public bool AcceptsCallback(string id, string value)
     {
-        if (!Desktop) return value == Callback;
+        if (!AcceptsClient(id)) return false;
+        if (id != DesktopId) return value == RegisteredCallback(id);
         if (!Uri.TryCreate(value, UriKind.Absolute, out var u) || u.Port is < 1024 or > 65535) return false;
         return value == $"http://127.0.0.1:{u.Port}/callback" || value == $"http://localhost:{u.Port}/callback";
     }
@@ -87,7 +92,7 @@ public sealed class AssistantAccess(AssistantOptions options, RecipeHubContext d
         "foodplan.read", "foodplan.write", "offers.read", "preferences.read", "offline_access"];
     private static string[] Supported(AssistantOptions o) => o.Desktop
         ? Scopes.Where(s => !s.EndsWith(".write", StringComparison.Ordinal)).ToArray() : Scopes;
-    private sealed record Pending(string State, string Challenge, string[] Scopes, string Callback)
+    private sealed record Pending(string ClientId, string State, string Challenge, string[] Scopes, string Callback)
     {
         public int Used;
     }
@@ -137,7 +142,7 @@ public sealed class AssistantAccess(AssistantOptions options, RecipeHubContext d
             policy.AddAuthenticationSchemes("Bearer").RequireAuthenticatedUser());
         owner.MapGet("", (HttpContext http, AssistantAccess a) => a.Status(http));
         owner.MapPost("/consent", (Decision body, HttpContext http, AssistantAccess a) => a.Consent(http, body));
-        owner.MapDelete("/grant", (HttpContext http, AssistantAccess a) => a.Revoke(http.User.AccountId()));
+        owner.MapDelete("/grant", (HttpContext http, AssistantAccess a) => a.Disconnect(http));
         owner.MapPut("/preferences", async (Targets body, HttpContext http, AssistantAccess a) =>
         {
             try { return await a.SavePreferences(http, body); }
@@ -177,19 +182,32 @@ public sealed class AssistantAccess(AssistantOptions options, RecipeHubContext d
         await next(context);
     }
 
-    private static IResult Error(string error = "invalid_request") => Results.BadRequest(new { error });
+    // Only fixed reason codes reach logs and responses. Never log the query,
+    // form, callback, state, PKCE material or a credential.
+    private IResult Reject(string stage, string reason, string error = "invalid_request")
+    {
+        log.LogWarning("Assistant OAuth {Stage} rejected: {Reason}", stage, reason);
+        return Results.BadRequest(new { error, error_description = reason });
+    }
+
     private IResult Authorize(HttpRequest request)
     {
         var q = request.Query;
-        string challenge = q["code_challenge"], state = q["state"];
+        string client = q["client_id"], challenge = q["code_challenge"], state = q["state"];
         var scopes = q["scope"].ToString().Split(' ', StringSplitOptions.RemoveEmptyEntries).Distinct().ToArray();
-        if (q.Any(x => x.Value.Count != 1) || q["client_id"] != options.ClientId || q["response_type"] != "code" ||
-            !options.AcceptsCallback(q["redirect_uri"]) || q["resource"] != options.Resource ||
-            q["code_challenge_method"] != "S256" || !Regex.IsMatch(challenge ?? "", @"\A[A-Za-z0-9_-]{43}\z") ||
-            state?.Length is not (>= 1 and <= 512) || state.Any(char.IsControl)) return Error();
-        if (scopes.Length == 0 || scopes.Except(Supported(options)).Any()) return Error("invalid_scope");
+        if (q.Any(x => x.Value.Count != 1)) return Reject("authorize", "duplicate_parameter");
+        if (!options.AcceptsClient(client)) return Reject("authorize", "unknown_client");
+        if (q["response_type"] != "code") return Reject("authorize", "response_type_required_code");
+        if (!options.AcceptsCallback(client, q["redirect_uri"])) return Reject("authorize", "redirect_uri_mismatch");
+        if (!q.ContainsKey("resource")) return Reject("authorize", "missing_resource", "invalid_target");
+        if (q["resource"] != options.Resource) return Reject("authorize", "resource_mismatch", "invalid_target");
+        if (q["code_challenge_method"] != "S256") return Reject("authorize", "pkce_s256_required");
+        if (!Regex.IsMatch(challenge ?? "", @"\A[A-Za-z0-9_-]{43}\z")) return Reject("authorize", "invalid_code_challenge");
+        if (state?.Length is not (>= 1 and <= 512) || state.Any(char.IsControl)) return Reject("authorize", "invalid_state");
+        if (scopes.Length == 0 || scopes.Except(Supported(options)).Any())
+            return Reject("authorize", "unsupported_scope", "invalid_scope");
         var id = WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
-        cache.Set("oauth:" + id, new Pending(state, challenge, scopes, q["redirect_uri"]), TimeSpan.FromMinutes(5));
+        cache.Set("oauth:" + id, new Pending(client, state, challenge, scopes, q["redirect_uri"]), TimeSpan.FromMinutes(5));
         return Results.Redirect(options.Web + "/assistant?request=" + id);
     }
 
@@ -220,11 +238,15 @@ public sealed class AssistantAccess(AssistantOptions options, RecipeHubContext d
         var issue = ScheduleIssue(user, hasLocation);
         if (weekly && issue == null && run?.Session != session) issue = "renew_schedule";
         var now = Now;
-        var grant = Active(account);
-        if (grant == null || session == null || grant.Session != session || grant.Generation == 0) grant = null;
-        var grantId = grant?.Id ?? Guid.Empty;
+        var active = Grants(account)
+            .Where(pair => session != null && pair.Value.Session == session && pair.Value.Generation > 0).ToArray();
+        var connections = active.Select(pair => new {
+                client = pair.Key, callback = new Uri(pair.Value.Callback ?? options.RegisteredCallback(pair.Key)).Authority,
+                pair.Value.Scopes, pair.Value.ExpiresUtc
+            }).ToArray();
+        var grantIds = active.Select(pair => pair.Value.Id).Append(Guid.Empty).ToArray();
         var drafts = await db.AssistantDrafts.AsNoTracking().Where(d => d.OwnerId == owner &&
-            (d.GrantId == Guid.Empty || d.GrantId == grantId) && d.ExpiresUtc > now)
+            grantIds.Contains(d.GrantId) && d.ExpiresUtc > now)
             .OrderByDescending(d => d.ExpiresUtc)
             .Select(d => new { d.OperationId, d.GrantId, d.Approved, d.ExpiresUtc }).ToListAsync();
         var sunday = drafts.FirstOrDefault(d => d.GrantId == Guid.Empty && d.OperationId == run?.Id);
@@ -232,14 +254,16 @@ public sealed class AssistantAccess(AssistantOptions options, RecipeHubContext d
         var started = run != null && run.Start != default;
         var proposalState = started ? WeeklySchedule.ProposalState(now, run, sunday != null, weekly && issue == null) : null;
         var pending = Request(http.Request.Query["request"]);
-        return Results.Json(new { client = options.ClientId, callback = new Uri(pending?.Callback ?? options.Callback).Authority,
+        var first = connections.FirstOrDefault();
+        return Results.Json(new { connections, client = pending?.ClientId ?? first?.client ?? options.ClientId,
+            callback = pending != null ? new Uri(pending.Callback).Authority : first?.callback ?? new Uri(options.Callback).Authority,
             options.RenewalDays, options.WeeklyEnabled, options.EmailEnabled, hasLocation, scheduleIssue = issue,
             nextProposalUtc = weekly && issue == null ? WeeklySchedule.Next(now, run) : (DateTime?)null,
             proposalState, proposalStart = started ? run.Start : (DateTime?)null,
             weeklyDraft = weekly && issue == null ? sunday?.OperationId : null,
             connectedDraft = connected?.OperationId, connectedApproved = connected?.Approved,
             connectedExpiresUtc = connected == null ? (DateTime?)null : DateTime.SpecifyKind(connected.ExpiresUtc, DateTimeKind.Utc),
-            username = http.User.Identity.Name, scopes = grant?.Scopes, grant?.ExpiresUtc,
+            username = http.User.Identity.Name, scopes = first?.Scopes, first?.ExpiresUtc,
             requested = pending?.Scopes, preferences });
     }
 
@@ -302,7 +326,8 @@ public sealed class AssistantAccess(AssistantOptions options, RecipeHubContext d
     private async Task<IResult> Consent(HttpContext http, Decision body)
     {
         var pending = Request(body.Request);
-        if (body.Allow == null || pending == null || Interlocked.Exchange(ref pending.Used, 1) != 0) return Error();
+        if (body.Allow == null || pending == null || Interlocked.Exchange(ref pending.Used, 1) != 0)
+            return Reject("consent", "invalid_decision_or_request");
         cache.Remove("oauth:" + body.Request);
         var owner = http.User.AccountId();
         var values = new Dictionary<string, string> { ["state"] = pending.State, ["iss"] = options.Issuer };
@@ -312,11 +337,13 @@ public sealed class AssistantAccess(AssistantOptions options, RecipeHubContext d
             var user = await Eligible(owner);
             if (user == null) return Results.Unauthorized();
             var account = await Account(owner);
-            await ClearDrafts(owner);
+            var grants = Grants(account);
+            if (grants.TryGetValue(pending.ClientId, out var previous)) await ClearDrafts(owner, previous.Id);
             var grant = new Grant(Guid.NewGuid(), pending.Scopes, JwtFactory.SessionVersion(user),
                 pending.Challenge, 0, Now.AddMinutes(2), pending.Callback);
-            account.Grant = JsonSerializer.Serialize(grant);
-            values["code"] = Issue("code", owner, grant, grant.ExpiresUtc);
+            grants[pending.ClientId] = grant;
+            Store(account, grants);
+            values["code"] = Issue("code", pending.ClientId, owner, grant, grant.ExpiresUtc);
             await db.SaveChangesAsync();
             await tx.CommitAsync();
         }
@@ -327,92 +354,167 @@ public sealed class AssistantAccess(AssistantOptions options, RecipeHubContext d
 
     // Distinct data-protection purposes prevent substitution between credentials,
     // deployments, clients, callbacks and audiences. None is a RecipeHub login JWT.
-    private IDataProtector Protector(string kind) => protection.CreateProtector("RecipeHub.Assistant.v1",
-        options.Resource, options.ClientId, options.Callback, kind);
-    private string Issue(string kind, string owner, Grant grant, DateTime until) =>
-        Protector(kind).Protect(JsonSerializer.Serialize(new Ticket(owner, grant.Id, grant.Generation, until)));
-    private Ticket Read(string kind, string token)
+    private IDataProtector Protector(string kind, string client) => protection.CreateProtector("RecipeHub.Assistant.v1",
+        options.Resource, client, options.RegisteredCallback(client), kind);
+
+    // The marker only selects a protector when MCP receives a bearer token.
+    // Keep the original Codex wire format and protection purposes byte-for-byte.
+    private const string ChatGptPrefix = "gpt.";
+    private string Issue(string kind, string client, string owner, Grant grant, DateTime until)
+    {
+        var ticket = new Ticket(owner, grant.Id, grant.Generation, until);
+        var token = Protector(kind, client).Protect(JsonSerializer.Serialize(ticket));
+        return options.Desktop && client == AssistantOptions.ChatGptId ? ChatGptPrefix + token : token;
+    }
+
+    private Ticket Read(string kind, string client, string token)
     {
         if (token?.Length is not (> 0 and < 4096)) return null;
-        try { return JsonSerializer.Deserialize<Ticket>(Protector(kind).Unprotect(token)); }
+        if (options.Desktop && client == AssistantOptions.ChatGptId)
+        {
+            if (!token.StartsWith(ChatGptPrefix, StringComparison.Ordinal)) return null;
+            token = token[ChatGptPrefix.Length..];
+        }
+        try { return JsonSerializer.Deserialize<Ticket>(Protector(kind, client).Unprotect(token)); }
         catch (CryptographicException) { return null; }
     }
 
-    public Grant Active(AssistantAccount account)
+    // Keep the original grant at the root for existing Codex sessions. The
+    // second slot is independent and only enabled for the pinned OpenAI pair.
+    internal Dictionary<string, Grant> Grants(AssistantAccount account)
     {
-        if (account?.Grant == null) return null;
-        var grant = JsonSerializer.Deserialize<Grant>(account.Grant);
-        return grant.ExpiresUtc > Now ? grant : null;
+        var grants = new Dictionary<string, Grant>();
+        if (account?.Grant == null) return grants;
+        using var document = JsonDocument.Parse(account.Grant);
+        var root = document.RootElement;
+        if (root.TryGetProperty(nameof(Grant.Id), out _)) Add(options.ClientId, root);
+        if (options.Desktop && root.TryGetProperty("ChatGPT", out var chat)) Add(AssistantOptions.ChatGptId, chat);
+        return grants;
+
+        void Add(string client, JsonElement value)
+        {
+            var grant = value.Deserialize<Grant>();
+            if (grant.ExpiresUtc > Now) grants.Add(client, grant);
+        }
     }
 
-    private Task ClearDrafts(string owner) =>
-        db.Database.ExecuteSqlInterpolatedAsync(
-            $"DELETE FROM AssistantDrafts WHERE OwnerId = {owner} AND GrantId <> {Guid.Empty}");
+    private void Store(AssistantAccount account, Dictionary<string, Grant> grants)
+    {
+        var root = JsonSerializer.SerializeToNode(grants.GetValueOrDefault(options.ClientId));
+        if (options.Desktop && grants.TryGetValue(AssistantOptions.ChatGptId, out var chat))
+        {
+            root ??= new System.Text.Json.Nodes.JsonObject();
+            root["ChatGPT"] = JsonSerializer.SerializeToNode(chat);
+        }
+        account.Grant = root?.ToJsonString();
+    }
 
-    private async Task<IResult> Revoke(string owner, Guid? id = null)
+    private Task ClearDrafts(string owner, Guid id) =>
+        db.Database.ExecuteSqlInterpolatedAsync(
+            $"DELETE FROM AssistantDrafts WHERE OwnerId = {owner} AND GrantId = {id} AND GrantId <> {Guid.Empty}");
+
+    private async Task<IResult> Disconnect(HttpContext http)
+    {
+        var query = http.Request.Query;
+        string client = query["client_id"];
+        if (query.Count != 0 && (query.Count != 1 || query["client_id"].Count != 1 || !options.AcceptsClient(client)))
+            return Reject("disconnect", "unknown_client");
+        await Revoke(http.User.AccountId(), client);
+        return await Status(http);
+    }
+
+    private async Task Revoke(string owner, string client, Guid? id = null)
     {
         await using var tx = await Lock(owner);
         var account = await db.AssistantAccounts.FindAsync(owner);
-        if (account != null && (!id.HasValue || Active(account)?.Id == id))
+        var grants = Grants(account);
+        if (account != null && client == null)
         {
+            // Existing owner endpoint without a selector revokes all connections.
             account.Grant = null;
-            await ClearDrafts(owner);
-            await db.SaveChangesAsync();
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"DELETE FROM AssistantDrafts WHERE OwnerId = {owner} AND GrantId <> {Guid.Empty}");
         }
+        else if (client != null && grants.TryGetValue(client, out var grant) && (id == null || grant.Id == id))
+        {
+            grants.Remove(client);
+            Store(account, grants);
+            await ClearDrafts(owner, grant.Id);
+        }
+        await db.SaveChangesAsync();
         await tx.CommitAsync();
         Audit("grant", owner, "revoked");
-        return Results.Ok();
     }
 
     private async Task<IResult> Exchange(HttpRequest request, bool revoke)
     {
+        var stage = revoke ? "revoke" : "token";
         if (request.ContentType?.Split(';')[0] != "application/x-www-form-urlencoded" || request.Query.Count != 0)
-            return Error();
+            return Reject(stage, "form_required");
         var form = await request.ReadFormAsync();
-        if (form.Any(x => x.Value.Count != 1) || form["client_id"] != options.ClientId) return Error("invalid_client");
+        string client = form["client_id"];
+        if (form.Any(x => x.Value.Count != 1)) return Reject(stage, "duplicate_parameter");
+        if (!options.AcceptsClient(client)) return Reject(stage, "unknown_client", "invalid_client");
+        if (request.Headers.ContainsKey("Authorization") || form.ContainsKey("client_secret") ||
+            form.ContainsKey("client_assertion") || form.ContainsKey("client_assertion_type"))
+            return Reject(stage, "unsupported_client_authentication", "invalid_client");
         if (revoke)
         {
-            var credential = Read("refresh", form["token"]) ?? Read("access", form["token"]);
-            return credential == null ? Results.Ok() : await Revoke(credential.Owner, credential.GrantId);
+            var credential = Read("refresh", client, form["token"]) ?? Read("access", client, form["token"]);
+            if (credential != null) await Revoke(credential.Owner, client, credential.GrantId);
+            return Results.Ok();
         }
         bool refresh = form["grant_type"] == "refresh_token";
-        if (!refresh && form["grant_type"] != "authorization_code") return Error("unsupported_grant_type");
-        if ((!refresh || form.ContainsKey("resource")) && form["resource"] != options.Resource) return Error("invalid_target");
-        var ticket = refresh ? Read("refresh", form["refresh_token"]) : Read("code", form["code"]);
-        if (ticket == null || ticket.Until <= Now) return Error("invalid_grant");
+        if (!refresh && form["grant_type"] != "authorization_code")
+            return Reject(stage, "unsupported_grant_type", "unsupported_grant_type");
+        // Existing clients can renew with the resource already bound to the
+        // refresh token. ChatGPT must send the indicator on every token request.
+        if (!form.ContainsKey("resource"))
+        {
+            if (!refresh || client == AssistantOptions.ChatGptId) return Reject(stage, "missing_resource", "invalid_target");
+        }
+        else if (form["resource"] != options.Resource) return Reject(stage, "resource_mismatch", "invalid_target");
+        var ticket = refresh ? Read("refresh", client, form["refresh_token"]) : Read("code", client, form["code"]);
+        if (ticket == null || ticket.Until <= Now) return Reject(stage, "invalid_or_expired_grant", "invalid_grant");
         await using var tx = await Lock(ticket.Owner);
         var account = await db.AssistantAccounts.FindAsync(ticket.Owner);
-        var grant = Active(account);
+        var grants = Grants(account);
+        var grant = grants.GetValueOrDefault(client);
         var user = await Eligible(ticket.Owner);
         if (user == null || grant?.Id != ticket.GrantId || grant.Session != JwtFactory.SessionVersion(user))
-            return Error("invalid_grant");
+            return Reject(stage, "inactive_grant", "invalid_grant");
         if (!refresh)
         {
             string verifier = form["code_verifier"];
-            if (grant.Generation != 0 || form["redirect_uri"] != (grant.Callback ?? options.Callback) ||
-                !Regex.IsMatch(verifier ?? "", @"\A[A-Za-z0-9._~-]{43,128}\z") ||
+            if (grant.Generation != 0) return Reject(stage, "code_already_used", "invalid_grant");
+            if (form["redirect_uri"] != (grant.Callback ?? options.RegisteredCallback(client)))
+                return Reject(stage, "redirect_uri_mismatch", "invalid_grant");
+            if (!Regex.IsMatch(verifier ?? "", @"\A[A-Za-z0-9._~-]{43,128}\z") ||
                 WebEncoders.Base64UrlEncode(SHA256.HashData(Encoding.ASCII.GetBytes(verifier))) != grant.Challenge)
-                return Error("invalid_grant");
+                return Reject(stage, "pkce_verification_failed", "invalid_grant");
         }
         else if (ticket.Generation != grant.Generation)
         {
-            account.Grant = null;
-            await ClearDrafts(ticket.Owner);
+            grants.Remove(client);
+            Store(account, grants);
+            await ClearDrafts(ticket.Owner, grant.Id);
             await db.SaveChangesAsync();
             await tx.CommitAsync();
             Audit("refresh", ticket.Owner, "replay_revoked");
-            return Error("invalid_grant");
+            return Reject(stage, "refresh_replay", "invalid_grant");
         }
         if (form.ContainsKey("scope") && !grant.Scopes.ToHashSet().SetEquals(
-                form["scope"].ToString().Split(' ', StringSplitOptions.RemoveEmptyEntries))) return Error("invalid_scope");
+                form["scope"].ToString().Split(' ', StringSplitOptions.RemoveEmptyEntries)))
+            return Reject(stage, "scope_mismatch", "invalid_scope");
         var renewable = grant.Scopes.Contains("offline_access");
         var expiry = refresh ? grant.ExpiresUtc : renewable ? Now.AddDays(options.RenewalDays) : Now.AddSeconds(options.AccessSeconds);
         var seconds = Math.Min(options.AccessSeconds, (int)Math.Ceiling((expiry - Now).TotalSeconds));
         grant = grant with { Generation = grant.Generation + 1, Challenge = null, ExpiresUtc = expiry };
-        account.Grant = JsonSerializer.Serialize(grant);
+        grants[client] = grant;
+        Store(account, grants);
         var result = new Dictionary<string, object> { ["token_type"] = "Bearer", ["expires_in"] = seconds,
-            ["scope"] = string.Join(' ', grant.Scopes), ["access_token"] = Issue("access", ticket.Owner, grant, Now.AddSeconds(seconds)) };
-        if (renewable) result["refresh_token"] = Issue("refresh", ticket.Owner, grant, expiry);
+            ["scope"] = string.Join(' ', grant.Scopes), ["access_token"] = Issue("access", client, ticket.Owner, grant, Now.AddSeconds(seconds)) };
+        if (renewable) result["refresh_token"] = Issue("refresh", client, ticket.Owner, grant, expiry);
         await db.SaveChangesAsync();
         await tx.CommitAsync();
         Audit("token", ticket.Owner, refresh ? "rotated" : "issued");
@@ -421,10 +523,12 @@ public sealed class AssistantAccess(AssistantOptions options, RecipeHubContext d
 
     public async Task<(string Owner, Grant Grant)> Authenticate(string token)
     {
-        var ticket = Read("access", token);
+        var client = options.Desktop && token?.StartsWith(ChatGptPrefix, StringComparison.Ordinal) == true
+            ? AssistantOptions.ChatGptId : options.ClientId;
+        var ticket = Read("access", client, token);
         if (ticket == null || ticket.Until <= Now) return default;
         var account = await db.AssistantAccounts.AsNoTracking().SingleOrDefaultAsync(x => x.OwnerId == ticket.Owner);
-        var grant = Active(account);
+        var grant = Grants(account).GetValueOrDefault(client);
         if (grant?.Id != ticket.GrantId || grant.Generation != ticket.Generation) return default;
         var user = await Eligible(ticket.Owner);
         return user != null && grant.Session == JwtFactory.SessionVersion(user) ? (ticket.Owner, grant) : default;

@@ -2,7 +2,7 @@ using System;
 
 namespace RecipeHub.Domain.Entities;
 
-// One predefined client per installation, one active authorization per account.
+// One authorization per registered client for this account.
 // Tokens, OAuth state and PKCE verifiers are never stored here.
 public sealed class AssistantAccount
 {
