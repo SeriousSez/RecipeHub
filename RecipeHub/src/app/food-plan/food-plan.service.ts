@@ -17,6 +17,11 @@ export class FoodPlanService {
         this.baseUrl = configService.getApiURI();
     }
 
+    planningBudget() {
+        return this.http.get<{preferences?:{budget:number}}>(this.baseUrl + '/assistant', this.httpOptions)
+            .pipe(map(status => status?.preferences?.budget));
+    }
+
     getEntries(userId: string, start: string, end: string): Observable<FoodPlanEntry[]> {
         return this.http.get<FoodPlanEntry[]>(this.baseUrl + `/foodplan?userId=${encodeURIComponent(userId)}&start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`, this.httpOptions)
             .pipe(map(entries => {

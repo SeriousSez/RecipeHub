@@ -39,7 +39,8 @@ static class PreferenceFixture
         RecipeHub.Program.CheckDatabase(app);
         var clock = (FixtureClock)app.Services.GetRequiredService<TimeProvider>();
         clock.Offset = DateTimeOffset.Parse(stage switch {
-            "sunday" or "desktop" => "2027-01-03T08:01:00Z",
+            "sunday" => "2027-01-03T08:01:00Z",
+            "desktop" or "flex" => "2026-12-29T09:00:00Z",
             "summer" => "2027-03-27T10:00:00Z",
             _ => "2027-01-01T10:00:00Z"
         }) - DateTimeOffset.UtcNow;
@@ -58,18 +59,24 @@ static class PreferenceFixture
             (await api.GetAsync("/auth/confirmemail" + mail.Confirmation)).EnsureSuccessStatusCode();
             Console.WriteLine("PASS pre-assistant identities and registration with captured confirmation");
         }
-        var start = new System.Diagnostics.ProcessStartInfo("node") { UseShellExecute = false, CreateNoWindow = true };
+        var start = new System.Diagnostics.ProcessStartInfo("node") {
+            UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true
+        };
         start.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "../../../preferences.cjs"));
         start.ArgumentList.Add(stage);
         foreach (var name in new[] { "MYSQL_PASSWORD", "MYSQL_ROOT_PASSWORD", "FIXTURE_SIGNER" })
             start.Environment.Remove(name);
         using var browser = System.Diagnostics.Process.Start(start);
+        var stdout = browser.StandardOutput.ReadToEndAsync();
+        var stderr = browser.StandardError.ReadToEndAsync();
         await browser.WaitForExitAsync();
+        Console.WriteLine(await stdout);
+        if (browser.ExitCode != 0) Console.Error.WriteLine(await stderr);
         await app.StopAsync();
         if (browser.ExitCode != 0) throw new Exception("Chrome checks failed in " + stage);
         var prices = (FixturePrices)app.Services.GetRequiredService<RecipeHub.Api.Services.IGroceryOfferService>();
         // Desktop prepares one private draft per client. Only Sunday sends mail.
-        var expectedPrices = stage is "sunday" or "desktop" ? 2 : 0;
+        var expectedPrices = stage is "sunday" or "desktop" or "flex" ? 2 : 0;
         var expectedMail = stage == "sunday" ? 2 : 0;
         if (prices.Calls != expectedPrices || mail.Proposals != expectedMail)
             throw new Exception("Unexpected fixture price calls or notifications");

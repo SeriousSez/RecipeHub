@@ -4,17 +4,21 @@
             <p class="food-plan-kicker">{{ 'foodPlan.kicker' | translate }}</p>
             <div class="plan-title">
                 <h1>{{ 'foodPlan.heading' | translate }}</h1>
-                <a class="assistant-shortcut" routerLink="/assistant">
+                <a class="assistant-shortcut" routerLink="/assistant" [queryParams]="{start:period.start,end:period.end}">
                     <i class="fas fa-utensils" aria-hidden="true"></i>{{ 'assistant.title' | translate }}
                 </a>
             </div>
             <p>{{ 'foodPlan.description' | translate }}</p>
+            <app-period [value]="period" (valueChange)="selectPeriod($event)"></app-period>
             <div class="food-plan-metrics" aria-label="Food plan summary">
                 <span *ngIf="!loading && !planFailed"><strong>{{ plannedCount }}</strong> {{ 'foodPlan.plannedCountLabel' | translate }}</span>
                 <span *ngIf="!loadingRecipes && !recipesFailed"><strong>{{ recipes.length }}</strong> {{ (recipes.length === 1 ? 'reliability.available' : 'foodPlan.recipesAvailableLabel') | translate }}</span>
+                @if (proportionalBudget) {
+                    <span>{{ 'period.reference'|translate }} · {{ proportionalBudget | number:'1.2-2':locale }} DKK</span>
+                }
                 <span *ngIf="weekNutritionTotals.hasData" class="food-plan-nutrition-chip">
                     <i class="fas fa-chart-pie" aria-hidden="true"></i>
-                    {{ 'foodPlan.weekNutritionSummary' | translate:{ calories: (weekNutritionTotals.calories | number:'1.0-0':locale), protein: (weekNutritionTotals.proteinGrams | number:'1.0-0':locale), carbs: (weekNutritionTotals.carbohydrateGrams | number:'1.0-0':locale), fat: (weekNutritionTotals.fatGrams |
+                    {{ (confirmedWeek ? 'foodPlan.dayNutritionSummary' : 'foodPlan.weekNutritionSummary') | translate:{ calories: (weekNutritionTotals.calories | number:'1.0-0':locale), protein: (weekNutritionTotals.proteinGrams | number:'1.0-0':locale), carbs: (weekNutritionTotals.carbohydrateGrams | number:'1.0-0':locale), fat: (weekNutritionTotals.fatGrams |
                     number:'1.0-0':locale) } }}
                 </span>
                 <span class="food-plan-cost" *ngIf="weekCostEstimate as estimate">
@@ -122,7 +126,7 @@
         <p class="food-plan-error" *ngIf="error">{{ error | translate }}</p>
     </section>
 
-    <section *ngIf="!loading && !planFailed" class="food-plan-week" data-guide-target="food-plan-days" [attr.aria-label]="'foodPlan.weekAria' | translate">
+    <section *ngIf="!loading && !planFailed" class="food-plan-week" [style.--columns]="weekDays.length < 7 ? weekDays.length : 7" data-guide-target="food-plan-days" [attr.aria-label]="'foodPlan.weekAria' | translate">
         <article class="food-plan-day" *ngFor="let day of weekDays" [class.is-today]="isToday(day)" [class.is-selected]="isSelectedDay(day)" [class.has-entries]="entriesForDay(day).length > 0">
             <header>
                 <span>{{ formatDayName(day) }}</span>

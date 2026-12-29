@@ -47,7 +47,8 @@ small { margin-bottom: .35rem; }
 .week summary small::after { content:' +'; }
 .week details[open] summary small::after { content:' −'; }
 .actions .btn-primary { margin-left:auto; }
-a { color:var(--accent); font-weight:650; }
+a:not(.btn) { color:var(--accent); font-weight:650; }
+.saved-period .btn { display:inline-flex; align-items:center; justify-content:center; }
 .back { text-decoration:none; font-size:.92rem; }
 a:hover { text-decoration:underline; }
 .overview { background:linear-gradient(115deg,#e1f6ef,#eff8ff); border-color:var(--edge); padding:1.15rem 1.5rem; }

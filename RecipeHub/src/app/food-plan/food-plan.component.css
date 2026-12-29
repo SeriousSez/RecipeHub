@@ -391,7 +391,7 @@
 
 .food-plan-week {
     display: grid;
-    grid-template-columns: repeat(7, minmax(0, 1fr));
+    grid-template-columns: repeat(var(--columns,7), minmax(0, 1fr));
     gap: .8rem;
     margin-top: 1rem;
 }

@@ -3,7 +3,7 @@ import { firstValueFrom, timeout } from 'rxjs';
 import { Ingredient } from '../../recipe/models/ingredient.interface';
 import { UserService } from './user.service';
 
-export type Line = Ingredient & { itemId: string };
+export type Line = Ingredient & { itemId: string; source?:string };
 export interface Snapshot { listId?: string; version: number; items: Line[]; }
 export interface Change {
     kind: 'add' | 'week' | 'edit' | 'remove' | 'transfer' | 'import';
@@ -11,6 +11,7 @@ export interface Change {
     items?: Line[];
     ids?: string[];
     week?: string;
+    end?: string;
     snapshotId?: string;
     digest?: string;
     accepted?: number[];
@@ -54,7 +55,9 @@ function checkSnapshot(data: Snapshot): Snapshot {
 }
 
 function relevant(items: Line[], op: Change): Line[] {
-    if (op.kind === 'week') return items.filter(i => i.sourceWeek === op.week);
+    if (op.kind === 'week') return items.filter(i => op.end && i.occurrences?.length
+        ? i.occurrences.some(o => o.date >= op.week! && o.date <= op.end!)
+        : i.sourceWeek === op.week);
     if (op.kind === 'add') {
         const recipes = new Set(op.items?.map(i => i.sourceRecipeId).filter(Boolean));
         return items.filter(i => !i.sourceWeek && recipes.has(i.sourceRecipeId));
@@ -75,6 +78,20 @@ function project(items: Line[], pending: Pending): Line[] {
     const additions = (op.items ?? []).map(i => ({ ...i, stamp: op.operationId }));
     if (op.kind === 'add') return [...items, ...additions];
     if (op.kind === 'edit') return items.map(i => i.itemId === additions[0].itemId ? additions[0] : i);
+    // Until the server returns the exact split, show prorated manual imports and
+    // leave protected planner lines intact. A stale snapshot still requires a rebase.
+    if (op.kind === 'week' && op.end) {
+        const kept = items.flatMap(i => {
+            if (!pending.before.some(row => row.itemId === i.itemId)) return [i];
+            if (i.source === 'planner') return [i];
+            const dates = i.occurrences ?? [];
+            const occurrences = dates.filter(o => o.date < op.week! || o.date > op.end!);
+            if (!occurrences.length) return [];
+            const servings = (rows:typeof dates) => rows.reduce((sum,o) => sum + o.servings,0);
+            return [{...i,amount:i.amount * servings(occurrences) / servings(dates),occurrences}];
+        });
+        return [...kept,...additions];
+    }
     const remove = new Set(pending.before.map(i => i.itemId));
     return [...items.filter(i => !remove.has(i.itemId)), ...additions];
 }

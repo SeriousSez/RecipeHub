@@ -9,6 +9,7 @@ import { ConfigService } from '../shared/utils/config.service';
 import { GroceryService } from '../shared/services/grocery.service';
 import { UserService } from '../shared/services/user.service';
 import { SharedModule } from '../shared/modules/shared.module';
+import { Period, fromQuery, validPeriod } from '../shared/deals/period.component';
 import { example } from '../shared/deals/planner';
 import { recipeUnit } from '../recipe/models/recipe-format';
 import { getTaxonomyValueLabel } from '../recipe/models/recipe-taxonomy';
@@ -38,7 +39,7 @@ const errors = new Set([
     'invalid_adults','invalid_budget','invalid_calories','invalid_protein','invalid_minutes','invalid_distinct',
     'invalid_sessions','invalid_visits','invalid_avoid','invalid_language','notify_requires_weekly',
     'weekly_unavailable','email_unavailable','account_ineligible','save_location_first','review_changed',
-    'replacement_blocked','storage_unavailable','login_required','approval_required'
+    'replacement_blocked','storage_unavailable','login_required','approval_required','no_plan','invalid_period','too_many_drafts','planner_busy'
 ]);
 function defaults(language:'da'|'en'):Preferences {
     const {days, ...targets} = example();
@@ -48,15 +49,16 @@ function defaults(language:'da'|'en'):Preferences {
 interface Line { name:string; amount:number; amountType:string; }
 interface Existing { title:string; plannedDate:string; mealSlot:string; servings:number; }
 interface Review {
-    version:string; approved:boolean; blocked:boolean; replace:boolean; expiresUtc:string; start:string;
+    operationId:string; end:string; version:string; approved:boolean; blocked:boolean; replace:boolean; expiresUtc:string; start:string;
     adults:number; days:{title:string; items:Line[]; instructions:string; kcal:number; protein:number}[][];
-    changes:{previous:Existing[]; current:Existing[]; old:Line[]; needs:Line[]};
+    changes:{retained?:Existing[]; previous:Existing[]; current:Existing[]; old:Line[]; needs:Line[]};
     report:{
+        effectiveBudget?:number; weeklyBudget?:number; budgetSource?:string; conflicts?:string[];
         dailyPerAdult:{kcal:number; protein:number}[];
-        targets: Preferences; checkout:number|null; pricedSubtotal:number|null; missing:string[]; meetsTargets:boolean;
+        targets: Preferences; remainingBudget?:number|null; checkout:number|null; pricedSubtotal:number|null; missing:string[]; meetsTargets:boolean;
         providers:{provider:string; status:string}[]; schedule:{day:number; cook:{title:string; servings:number}[]}[];
         pantryUsed?:{name:string; amount:number; unit:string}[];
-        purchases:{name:string; chain:string; packages:number; checkout:number; kind:string; status:string; validTo?:string; membershipRequired?:boolean}[];
+        purchases:{name:string; packageSize?:string; chain:string; packages:number; checkout:number; kind:string; status:string; validTo?:string; membershipRequired?:boolean}[];
     };
 }
 
@@ -73,7 +75,7 @@ export class AssistantComponent implements OnInit, OnDestroy {
     private readonly formats = ['en-GB','da-DK'].map(locale => ({
         amount:new Intl.NumberFormat(locale,{maximumFractionDigits:3}),
         price:new Intl.NumberFormat(locale,{minimumFractionDigits:2,maximumFractionDigits:2}),
-        day:new Intl.DateTimeFormat(locale,{weekday:'long',day:'numeric',month:'short',timeZone:'UTC'}),
+        day:new Intl.DateTimeFormat(locale,{weekday:'long',day:'numeric',month:'short',year:'numeric',timeZone:'UTC'}),
         expires:new Intl.DateTimeFormat(locale,{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',
             timeZone:'Europe/Copenhagen',timeZoneName:'short'})
     }));
@@ -95,6 +97,20 @@ export class AssistantComponent implements OnInit, OnDestroy {
     private readonly subscriptions = new Subscription();
     readonly request = this.params.get('request');
     readonly id = this.params.get('draft');
+    period:Period = fromQuery(this.params.get('start'),this.params.get('end'),'remaining');
+    get canPrepare() { return !this.busy && !this.dirty && this.status?.preferences && this.status.hasLocation && validPeriod(this.period); }
+    savedRange?:Period;
+    savedCount = 0;
+    savedLines = 0;
+    private attempt?:{key:string; operationId:string};
+    prepare() {
+        if (!this.canPrepare) return;
+        const key = JSON.stringify(this.period);
+        if (this.attempt?.key !== key) this.attempt = { key, operationId:crypto.randomUUID() };
+        this.run(this.http.post<Review>(this.api + '/prepare', {
+            ...this.period, operationId:this.attempt.operationId, language:this.translate.currentLang === 'da' ? 'da' : 'en'
+        }), d => window.location.assign('/assistant?draft=' + d.operationId));
+    }
     readonly fields = Object.keys(limits) as Field[];
     readonly limits = limits;
     readonly switches = ['batch','freezer','repeatBreakfast','repeatSnack'] as const;
@@ -238,6 +254,11 @@ export class AssistantComponent implements OnInit, OnDestroy {
             version:this.draft.version, approve, replace:this.replace
         }), receipt => {
             if (approve && !receipt?.saved) { this.error = 'review_changed'; return; }
+            if (approve && this.draft) {
+                this.savedRange = {start:this.draft.start,end:this.draft.end};
+                this.savedCount = this.draft.days.length * 4;
+                this.savedLines = this.draft.changes.needs.length;
+            }
             this.draft = undefined;
             this.message = approve ? 'approved' : 'cancelled';
             if (approve) this.groceries.refresh();

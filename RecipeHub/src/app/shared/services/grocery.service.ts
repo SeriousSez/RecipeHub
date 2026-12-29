@@ -172,11 +172,11 @@ export class GroceryService {
         return this.isInGroceries(recipe) || this.addIngredientsToList(scaledIngredients({ recipe, servings }));
     }
 
-    importWeek(week: string, requests: ServingRequest[]): boolean {
+    importWeek(week: string, requests: ServingRequest[], end?:string): boolean {
         this.ensureOwner();
         if (!requests.length || requests.some(request => !request.recipe?.ingredients?.length)) return false;
         const items = requests.flatMap(scaledIngredients).map(i => line({ ...i, sourceWeek: week }));
-        return this.save({ kind: 'week', week, items });
+        return this.save({ kind: 'week', week, end, items });
     }
 
     addIngredientsToList(ingredients: Ingredient[]) {

@@ -98,9 +98,11 @@ module.exports = async function checkChatGpt(p, api, site, owner, wanted, codex,
         assert.ok(code);
         return { grant_type: 'authorization_code', client_id, redirect_uri, resource, code, code_verifier };
     }
-    const codexDraft = { operationId: randomUUID(), start: '2027-01-11' };
+    const codexDraft = { operationId: randomUUID(), start: '2027-01-12', end: '2027-01-25' };
     const prepared = await codexRpc('tools/call', { name: 'prepare_week', arguments: codexDraft });
-    assert.ok((await prepared.json()).result.structuredContent.version);
+    const codexPlan = (await prepared.json()).result.structuredContent;
+    assert.equal(codexPlan.days.length,14);
+    assert.equal(codexPlan.report.effectiveBudget,920);
     await consent(owner, scope, false, true);
     const exchange = await consent(owner, scope, true);
     const noTarget = { ...exchange };
@@ -118,6 +120,9 @@ module.exports = async function checkChatGpt(p, api, site, owner, wanted, codex,
     assert.equal((await rpc(first.access_token, 'initialize', { protocolVersion: '2025-11-25' })).status(), 200);
     const list = (await (await rpc(first.access_token, 'tools/list')).json()).result.tools;
     assert.equal(list.length, 10);
+    assert.deepEqual(list, require('../Deals/assistant-tools.json').tools.filter(t => t.name !== 'save_week'));
+    require('node:fs').writeFileSync(require('node:path').resolve(__dirname, '../../artifacts/desktop-tools.json'),
+        JSON.stringify({tools:list},null,2) + '\n');
     assert.ok(!list.some(tool => tool.name === 'save_week'));
     const settings = (await (await call(first.access_token, 'get_preferences')).json()).result.structuredContent;
     assert.deepEqual(settings.planning, wanted);
@@ -125,13 +130,51 @@ module.exports = async function checkChatGpt(p, api, site, owner, wanted, codex,
     const privateDraft = await call(first.access_token, 'preview_week', { operationId: codexDraft.operationId });
     assert.equal((await privateDraft.json()).result.content[0].text, 'not_found');
     const operationId = randomUUID();
-    const draft = await call(first.access_token, 'prepare_week', { operationId, start: '2027-01-11' });
-    assert.ok((await draft.json()).result.structuredContent.version);
+    const tool = list.find(t => t.name === 'prepare_week');
+    assert.equal(tool.inputSchema.properties.end.format,'date');
+    assert.equal(tool.outputSchema.properties.days.maxItems,14);
+    const period = {start:'2026-12-29',end:'2027-01-03'};
+    const invoke = async (name,args) => (await (await call(first.access_token,name,args)).json()).result.structuredContent;
+    assert.equal((await invoke('get_week',period)).entries.length,0);
+    const draft = await invoke('prepare_week',{operationId,...period,language:'en'});
+    assert.equal(draft.days.length,6);
+    assert.ok(draft.report.meetsTargets);
+    assert.equal(draft.report.dailyPerAdult.length,6);
+    assert.ok(draft.report.dailyPerAdult.every(d=>d.kcal >= 1400 && d.kcal <= 1800 && d.protein >= 120 && d.protein <= 140));
+    assert.ok(draft.report.checkout > 0 && draft.report.checkout <= draft.report.effectiveBudget);
+    assert.equal(draft.report.checkout,draft.report.purchases.reduce((sum,x) => sum+x.checkout,0));
+    assert.equal(draft.report.effectiveBudget,394.29);
+    assert.equal(draft.report.budgetSource,'proportional');
+    assert.equal((await invoke('preview_week',{operationId})).version,draft.version);
+    assert.equal(draft.reviewUrl,'https://web.example.invalid/assistant?draft='+operationId);
     const review = id => http.get(api + '/assistant/draft/' + id, { headers: owner });
     assert.equal((await review(operationId)).status(), 200);
     assert.equal((await call(first.access_token, 'save_week', { operationId })).status(), 403);
     assert.equal((await codexRpc('tools/list')).status(), 200);
 
+    const capture = async name => p.screenshot({path:require('node:path').resolve(__dirname,'../../artifacts/assistant-r1/'+name+'.png'),fullPage:true});
+    const url = new URL(draft.reviewUrl);
+    await p.goto(site + url.pathname + url.search);
+    await p.locator('.decisions').waitFor();
+    assert.equal(await p.locator('main .week > div').count(),6);
+    assert.equal(await p.locator('main .week details').count(),24);
+    await p.evaluate(() => document.fonts.ready);
+    await capture('six-day-en');
+    await p.locator('.decisions .btn-primary').click();
+    await p.locator('.saved-period').waitFor();
+    await p.evaluate(() => scrollTo(0,0));
+    await capture('saved-six-day-en');
+    const receipt = await invoke('get_receipt',{operationId});
+    assert.ok(receipt.saved);
+    assert.equal((await invoke('get_groceries')).version,receipt.version);
+    assert.equal((await invoke('get_week',period)).entries.length,24);
+    await p.locator('.saved-period .btn-primary').click();
+    await p.locator('.food-plan-week').waitFor();
+    await p.waitForTimeout(500);
+    assert.equal(await p.locator('app-period [name=start]').inputValue(),period.start);
+    assert.equal(await p.locator('app-period [name=end]').inputValue(),period.end);
+    await capture('food-six-day-en');
+    console.log('PASS ChatGPT discovery, six-day private review link, owner save, MCP receipt and Codex fortnight');
     // Sunday was saved by legacy and discarded by fresh in the previous stage.
     const login = await http.post(api + '/auth/login', {
         data: { identity: 'fresh@example.invalid', password: 'Testpass1' }
@@ -145,6 +188,9 @@ module.exports = async function checkChatGpt(p, api, site, owner, wanted, codex,
     assert.equal(await week(first.access_token), 28);
     assert.equal(await week(narrow.access_token), 0);
 
+    // The negative OAuth matrix and browser acceptance together exceed the
+    // real 90-request loopback quota. Enter a fresh window before replay checks.
+    await p.waitForTimeout(61000);
     const refresh = { client_id, grant_type: 'refresh_token', refresh_token: first.refresh_token };
     await rejected(await token(refresh), 'missing_resource', 'invalid_target');
     refresh.resource = resource;

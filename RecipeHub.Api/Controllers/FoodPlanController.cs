@@ -32,13 +32,13 @@ namespace RecipeHub.Api.Controllers
         }
 
         [HttpGet]
-        public async Task<IActionResult> Get(DateTime start, DateTime end, string language = null)
+        public async Task<IActionResult> Get(string start, string end = null, string language = null)
         {
             var resolvedUserId = User.AccountId();
             if (resolvedUserId == null) return Unauthorized();
-            if (end.Date < start.Date) return BadRequest("End date must be on or after start date.");
+            if (!PlanningPeriod.Parse(start, end, out var period)) return BadRequest(new { code = "invalid_period" });
 
-            var entries = await _foodPlanService.Get(resolvedUserId, start, end);
+            var entries = await _foodPlanService.Get(resolvedUserId, period.Start, period.End);
             if (!string.IsNullOrWhiteSpace(language))
             {
                 var recipes = entries.Where(e => e.Recipe != null).Select(e => e.Recipe).DistinctBy(r => r.Id).ToList();
@@ -47,7 +47,7 @@ namespace RecipeHub.Api.Controllers
                     if (localized.TryGetValue(entry.RecipeId, out var recipe)) entry.Recipe = recipe;
             }
             var privateMeals = await _db.WeeklyMeals.AsNoTracking().Where(x => x.OwnerId == resolvedUserId
-                && x.PlannedDate >= start.Date && x.PlannedDate <= end.Date).ToListAsync();
+                && x.PlannedDate >= period.Start && x.PlannedDate <= period.End).ToListAsync();
             return Ok(entries.Concat(privateMeals.Select(WeeklyPlanner.Entry))
                 .OrderBy(x => x.OccurrenceDate).ThenBy(x => x.Position));
         }

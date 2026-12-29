@@ -1,34 +1,40 @@
 <section class="planner">
     <h3>{{ 'deal.plan'|translate }}</h3>
     <small>{{ 'deal.preview'|translate }}</small>
-    <details [open]="!plan">
-        <summary>{{ 'deal.targets' | translate }}</summary>
-        <div class="fields">
-            @for (key of fields; track key) {
-                <label>{{ ('deal.' + key) | translate }}
-                    <input type="number" min="1" [max]="key === 'adults' ? 10 : key === 'days' ? 7 : 100000"
-                        [(ngModel)]="targets[key]" (ngModelChange)="clear()">
-                </label>
-            }
-        </div>
-        <div class="actions">
-            <label><input type="checkbox" [(ngModel)]="targets.repeatBreakfast" (ngModelChange)="clear()"> {{ 'deal.repeatBreakfast'|translate }}</label>
-            <label><input type="checkbox" [(ngModel)]="targets.repeatSnack" (ngModelChange)="clear()"> {{ 'deal.repeatSnack'|translate }}</label>
-            <label><input type="checkbox" [(ngModel)]="targets.batch" (ngModelChange)="clear()"> {{ 'deal.batch'|translate }}</label>
-            <label><input type="checkbox" [(ngModel)]="targets.freezer" (ngModelChange)="clear()"> {{ 'deal.freezer'|translate }}</label>
-            <button type="button" class="btn btn-outline-brand preset" (click)="preset()">{{ 'deal.preset' | translate }}</button>
-        </div>
-    </details>
+    <app-period [value]="period" [weekly]="weekly" (valueChange)="selectPeriod($event)" [disabled]="saving"></app-period>
+    @if (saved && (location.saved || useSaved)) {
+        <label><input type="checkbox" [(ngModel)]="useSaved" (ngModelChange)="clear()"> {{ 'period.useSaved'|translate }}</label>
+        <small>{{ saved.kcalMin }}–{{ saved.kcalMax }} kcal · {{ saved.proteinMin }}–{{ saved.proteinMax }} g {{ 'deal.protein'|translate }} · {{ saved.avoid.join(', ') }}</small>
+    }
+    @if (!useSaved) {
+        <details [open]="!plan">
+            <summary>{{ 'deal.targets' | translate }}</summary>
+            <div class="fields">
+                @for (key of fields; track key) {
+                    <label>{{ ('deal.' + key) | translate }}
+                        <input type="number" [min]="key.startsWith('protein') ? 0 : 1" [max]="key === 'adults' ? 10 : 100000"
+                            [(ngModel)]="targets[key]" (ngModelChange)="clear()">
+                    </label>
+                }
+            </div>
+            <div class="actions">
+                @for (key of switches; track key) {
+                    <label><input type="checkbox" [(ngModel)]="targets[key]" (ngModelChange)="clear()"> {{ ('deal.' + key)|translate }}</label>
+                }
+                <button type="button" class="btn btn-outline-brand preset" (click)="preset()">{{ 'deal.preset' | translate }}</button>
+            </div>
+        </details>
+    }
     <div class="actions">
-        <button type="button" class="btn btn-brand-alt generate" (click)="generate()" [disabled]="!valid || busy || location.loading">
-            {{ (busy ? 'grocery.searchingNearbyOffers' : 'deal.generate') | translate }}
+        <button type="button" class="btn btn-brand-alt generate" (click)="generate()" [disabled]="!valid || busy || saving || loadingPreferences || location.loading">
+            {{ ((busy || loadingPreferences) ? 'grocery.searchingNearbyOffers' : 'deal.generate') | translate }}
         </button>
-        @if (busy) {
+        @if (busy && !useSaved) {
             <span role="status">{{ 'deal.progress'|translate:progress }} · {{ 'deal.found'|translate:progress }}</span>
             <progress [max]="progress.total" [value]="progress.done"></progress>
             <button type="button" class="btn btn-outline-secondary" (click)="clear()">{{ 'deal.cancel'|translate }}</button> }
         @if (!valid) { <small>{{ 'deal.check'|translate }}</small> }
-        @if (error) { <p class="attention" role="alert">{{ ('deal.'+error) | translate }}</p> }
+        @if (error) { <p class="attention" role="alert">{{ (error === 'invalidAvoid' ? 'assistant.invalid_avoid' : 'deal.'+error) | translate }}</p> }
     </div>
     @if (results) { <app-provider-status [results]="results" [noPantry]="noPantry"></app-provider-status> }
     @if (plan; as p) {
@@ -37,6 +43,7 @@
             <span>≈ {{ p.kcal }} kcal · {{ p.protein | number:'1.0-1':translate.currentLang }} g {{ 'deal.protein' | translate }} · {{ p.minutes }} {{ 'deal.prep'|translate }}</span>
         </div>
         @if (!p.meetsTargets) { <p class="attention">{{ 'deal.outside'|translate }}</p> }
+        @for (issue of issues; track issue) { <p class="attention">{{ ('period.issue_' + issue)|translate }}</p> }
         <div class="meals">
             @for (meal of p.meals; track $index; let i = $index) {
                 <details>
@@ -56,7 +63,7 @@
             <summary>{{ 'deal.schedule'|translate }}</summary>
             @for (day of p.menu; track $index) {
                 <div>
-                    <b>{{ 'deal.day'|translate }} {{$index+1}}<small>{{day.kcal}} kcal · {{day.protein | number:'1.0-1':translate.currentLang}} g {{ 'deal.protein' | translate }}</small></b>
+                    <b>{{ date($index) | date:'mediumDate':undefined:translate.currentLang }}<small>{{day.kcal}} kcal · {{day.protein | number:'1.0-1':translate.currentLang}} g {{ 'deal.protein' | translate }}</small></b>
                     @for (meal of day.meals; track $index) {
                         <span><small>{{ ('deal.slot'+$index)|translate }}</small>{{label(meal)}}</span>
                     }
@@ -65,14 +72,10 @@
         </details>
         <small>{{ 'deal.assumptions' | translate }}</small>
         <app-basket [strategies]="p.strategies" [visits]="visits" [budget]="targets.budget"></app-basket>
-        @if (location.authenticated && targets.days === 7 && status !== 'committed') {
+        @if (location.authenticated && status !== 'committed') {
             <section class="confirm-panel">
                 <h4>{{ 'deal.confirmTitle'|translate }}</h4>
-                <div class="actions">
-                    <button class="btn btn-outline-brand" [disabled]="saving" (click)="move(-7)" [attr.aria-label]="'deal.previous'|translate">←</button>
-                    <b>{{ 'deal.start'|translate }} {{ start | date:'mediumDate':undefined:translate.currentLang }}</b>
-                    <button class="btn btn-outline-brand" [disabled]="saving" (click)="move(7)" [attr.aria-label]="'deal.next'|translate">→</button>
-                </div>
+                <p><b>{{ start }} – {{ period.end }}</b></p>
                 <label><input type="checkbox" [disabled]="saving" [(ngModel)]="replace" (ngModelChange)="resetReview()">
                     {{ 'deal.replace' | translate }}</label>
                 <small>{{ 'deal.preserve' | translate }}</small>

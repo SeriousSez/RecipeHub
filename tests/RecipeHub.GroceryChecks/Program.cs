@@ -129,7 +129,7 @@ try {
     Check((await db.Database.GetPendingMigrationsAsync()).Count() == 7, "Production refuses pending releases and leaves history untouched");
 }
 var manager = scope.ServiceProvider.GetRequiredService<UserManager<User>>();
-foreach (var name in new[] { "local", "second", "legacy", "tests", "other", "week", "variety", "expired" }) {
+foreach (var name in new[] { "local", "second", "legacy", "tests", "other", "week", "variety", "expired", "ranges" }) {
     var user = new User { UserName = name, Email = name + "@example.invalid", EmailConfirmed = true };
     if (!(await manager.CreateAsync(user, "Testpass1")).Succeeded) throw new Exception("Test login setup");
     db.UserSettings.Add(new UserSettings { Identity = user, PantryItems = "[]", Theme = "Light", RecipesTheme = "Pretty", MyRecipesTheme = "Pretty" });
@@ -217,7 +217,7 @@ Check(await Scalar("SELECT COUNT(*) FROM __EFMigrationsHistory") == 43 &&
     await Scalar("SELECT COUNT(*) FROM information_schema.tables WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME IN ('ShoppingLists','ShoppingContributions','ShoppingOperations','ShoppingPreferences','WeeklyMeals','ProviderUsage','AssistantAccounts','AssistantDrafts','ProfileSites','ProfilePhotos','RecipeCollections','CollectionRecipes','PrivateRecipes') AND ENGINE='InnoDB'") == 13,
     "full exported SQL batch creates thirteen InnoDB tables and exactly seven history entries");
 Check(!(await db.Database.GetPendingMigrationsAsync()).Any() && await db.PlannedRecipes.CountAsync() == 14 &&
-    await db.UserSettings.CountAsync() == 8 && await db.RecipeIngredients.CountAsync() == 12, "upgrade, rollback, re-upgrade preserve existing data");
+    await db.UserSettings.CountAsync() == 9 && await db.RecipeIngredients.CountAsync() == 12, "upgrade, rollback, re-upgrade preserve existing data");
 
 Check(await Scalar("SELECT COUNT(*) FROM information_schema.REFERENTIAL_CONSTRAINTS WHERE CONSTRAINT_SCHEMA=DATABASE() AND (TABLE_NAME LIKE 'Shopping%' OR TABLE_NAME='WeeklyMeals') AND DELETE_RULE='CASCADE'") == 5 &&
     await Scalar("SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name='ShoppingOperations' AND non_unique=0 AND seq_in_index=1") == 3,
@@ -242,6 +242,7 @@ var info = new System.Diagnostics.ProcessStartInfo("dotnet") {
 };
 info.ArgumentList.Add(System.Reflection.Assembly.GetExecutingAssembly().Location);
 info.ArgumentList.Add("--peer");
+if (automation) info.ArgumentList.Add("--automation");
 info.Environment["FIXTURE_SIGNER"] = builder.Configuration["JWTSettings:SigningKeyBase64"];
 info.Environment.Remove("MYSQL_ROOT_PASSWORD");
 using var peer = System.Diagnostics.Process.Start(info);
@@ -383,6 +384,11 @@ var food = new Dish("Apple", null, 100, 1, 2, "Prepare", false, [new Portion("Ap
 var days = Enumerable.Range(0, 7).Select(_ => new[] { food, food, food, food }).ToArray();
 var proposal = new WeekProposal(Guid.NewGuid(), new DateTime(2026,12,28), 2, days,
     (await weekly.GetAsync("/account/getpantry?userId=" + wid)).Headers.ETag.ToString(), false, false);
+var six = proposal with { Start = new DateTime(2026,12,29), Days = days[..6] };
+Check((await Json(await Post(weekly,six,null,review))).GetProperty("needs")[0].GetProperty("amount").GetDecimal() == 4800 &&
+    Status(await Post(weekly,six with { Days = [] },null,review)) == 400 &&
+    Status(await Post(weekly,six with { Days = days.Concat(days).Append(days[0]).ToArray() },null,review)) == 400,
+    "six-day Tuesday preview and invalid lengths");
 var inspected = await Json(await Post(weekly, proposal, null, review));
 var version = inspected.GetProperty("tag").GetString();
 var accepted = proposal with { Confirmed = true };
@@ -425,6 +431,38 @@ Check(Status(await Post(weekly,fresh,version,commit)) == 200 && await db.WeeklyM
     !await db.PlannedRecipes.AnyAsync(x => x.Id == once.Id) && await db.PlannedRecipes.AnyAsync(x => x.Id == recurring.Id) &&
     (await Json(await weekly.GetAsync(path))).GetProperty("items")[0].GetProperty("amount").GetDecimal() == 8400,
     "same operation recovers after failure and replaces exactly once");
+// Simulate the pre-range persisted format with no per-meal grocery breakdown.
+await db.Database.ExecuteSqlInterpolatedAsync(
+    $"UPDATE ShoppingContributions SET Occurrences=NULL WHERE Stamp={fresh.OperationId} AND Source='planner'");
+var partial = six with { OperationId = Guid.NewGuid(), Confirmed = true, Replace = true };
+var preview = await Json(await Post(weekly,partial,null,review));
+Check(preview.GetProperty("current").GetArrayLength() == 0 &&
+    preview.GetProperty("previous").GetArrayLength() == 24 &&
+    preview.GetProperty("old")[0].GetProperty("amount").GetDecimal() == 7200 &&
+    Status(await Post(weekly,partial,preview.GetProperty("tag").GetString(),commit)) == 200 &&
+    Status(await Post(weekly,partial,preview.GetProperty("tag").GetString(),commit)) == 200 &&
+    (await Json(await weekly.GetAsync(path))).GetProperty("items").EnumerateArray()
+        .Sum(i => i.GetProperty("amount").GetDecimal()) == 6000 &&
+    await db.WeeklyMeals.CountAsync(x => x.OwnerId == wid) == 28 &&
+    await db.PlannedRecipes.AnyAsync(x => x.Id == recurring.Id),
+    "Tuesday to Sunday replaces 24 slots only, Monday retains 1200g, no phantom recurrence or duplicate");
+var middle = partial with { OperationId = Guid.NewGuid(), Start = new DateTime(2027,1,2), Days = days[..2], Adults = 1 };
+var weekend = await Json(await Post(weekly,middle,null,review));
+Check(weekend.GetProperty("old")[0].GetProperty("amount").GetDecimal() == 1600 &&
+    Status(await Post(weekly,middle,weekend.GetProperty("tag").GetString(),commit)) == 200 &&
+    (await Json(await weekly.GetAsync(path))).GetProperty("items").EnumerateArray().Sum(i => i.GetProperty("amount").GetDecimal()) == 5200,
+    "nested weekend replacement preserves remaining four days");
+Check(Status(await weekly.GetAsync("/foodplan?start=2027-01-03&end=2027-01-02")) == 400 &&
+    Status(await weekly.GetAsync("/foodplan?start=2027-01-03&end=2027-01-17")) == 400 &&
+    Status(await weekly.GetAsync("/foodplan?start=2027-01-03T00:00:00Z&end=2027-01-04")) == 400,
+    "browser read rejects reversed, oversized and timestamp ranges");
+var planned = (await Json(await weekly.GetAsync(path))).GetProperty("items").EnumerateArray()
+    .Single(x => x.GetProperty("amount").GetDecimal() == 800);
+var plannerEdit = new { operationId = Guid.NewGuid(), kind = "edit",
+    items = new[] { line with { itemId = planned.GetProperty("itemId").GetGuid(), amount = 777, name = "Apple" } } };
+Check(Status(await Post(weekly,plannerEdit,await Tag(weekly))) == 200 &&
+    (await Json(await Post(weekly,middle with { OperationId = Guid.NewGuid() },null,review))).GetProperty("blocked").GetBoolean(),
+    "edited planner import protected against replacement");
 var account = await manager.FindByIdAsync(wid);
 account.UserName = "renamed";
 Check((await manager.UpdateAsync(account)).Succeeded && Status(await weekly.GetAsync(receipt)) == 200 &&
@@ -444,6 +482,46 @@ if (!args.Contains("--serve")) {
     await db.SaveChangesAsync();
     Check((await manager.DeleteAsync(removed)).Succeeded && Status(await other.GetAsync(path)) == 401 &&
         Status(await other.PutAsJsonAsync(preferences,location)) == 401, "deleted subject cannot re-create owned data");
+}
+if (automation) {
+    // Separate process and rate limit window for the custom range protocol suite.
+    var (rangeClient, rangeId) = await Login("ranges", true);
+    await AutomationChecks.Ranges(db, rangeClient, rangeId);
+    var stockPath = "/account/getpantry?userId=" + rangeId;
+    var rangeLots = new[] {
+        new { id = Guid.NewGuid(), name = "Apple", amount = 0.6m, amountType = "kg", expirationDate = "2099-12-30" },
+        new { id = Guid.NewGuid(), name = "Apple", amount = 2m, amountType = "kg", expirationDate = "2099-11-30" }
+    };
+    var pantryVersion = (await rangeClient.GetAsync(stockPath)).Headers.ETag.ToString();
+    (await Post(rangeClient,new {userId=rangeId,items=rangeLots},pantryVersion,"/account/updatepantry")).EnsureSuccessStatusCode();
+    var oneDay = new WeekProposal(Guid.NewGuid(),new DateTime(2099,12,1),1,days[..1],
+        (await rangeClient.GetAsync(stockPath)).Headers.ETag.ToString(),true,true);
+    var dated = oneDay with { OperationId=Guid.NewGuid(), Start=oneDay.Start.AddDays(-1), Days=days[..3] };
+    var throughExpiry = await Json(await Post(rangeClient,dated,null,review));
+    Check(throughExpiry.GetProperty("needs")[0].GetProperty("amount").GetDecimal() == 200,
+        "three-day period allocates earliest expiry first and excludes stock after its expiry date");
+    var dayOne = await Json(await Post(rangeClient,oneDay,null,review));
+    Check(dayOne.GetProperty("needs").GetArrayLength() == 0 &&
+        Status(await Post(rangeClient,oneDay,dayOne.GetProperty("tag").GetString(),commit)) == 200,
+        "fully stocked day saves without new groceries");
+    var nextDay = oneDay with { OperationId=Guid.NewGuid(),Start=oneDay.Start.AddDays(1) };
+    Check((await Json(await Post(rangeClient,nextDay,null,review))).GetProperty("needs")[0].GetProperty("amount").GetDecimal() == 200 &&
+        (await Json(await Post(rangeClient,nextDay with { UsePantry=false },null,review))).GetProperty("needs")[0].GetProperty("amount").GetDecimal() == 400 &&
+        (await rangeClient.GetAsync(stockPath)).Headers.ETag.ToString() == oneDay.PantryTag,
+        "future reservations, expiry and disabled pantry prevent double stock deduction without changing inventory");
+    var occurrence = new {entryId=Guid.NewGuid(),date="2099-12-02",servings=1};
+    var manualWeek = new {operationId=Guid.NewGuid(),kind="week",week="2099-12-02",end="2099-12-03",
+        items=new[] {new {itemId=Guid.NewGuid(),name="Rice",amount=900,amountType="Gram",sourceRecipeId=recipeId,
+            sourceWeek="2099-12-02",occurrences=new[] {occurrence,occurrence with { date="2099-12-03",servings=2 }}}}};
+    (await Post(rangeClient,manualWeek,await Tag(rangeClient))).EnsureSuccessStatusCode();
+    var dayTwo = await Json(await Post(rangeClient,nextDay,null,review));
+    Check(dayTwo.GetProperty("old")[0].GetProperty("amount").GetDecimal() == 300 &&
+        Status(await Post(rangeClient,nextDay,dayTwo.GetProperty("tag").GetString(),commit)) == 200 &&
+        (await Json(await rangeClient.GetAsync(path))).GetProperty("items").EnumerateArray().Any(x =>
+            x.GetProperty("itemId").GetGuid() == manualWeek.items[0].itemId && x.GetProperty("amount").GetDecimal() == 600 &&
+            x.GetProperty("occurrences").GetArrayLength() == 1) &&
+        Status(await Post(rangeClient,manualWeek with { operationId=Guid.NewGuid() },await Tag(rangeClient))) == 409,
+        "manual food-plan import split by servings and repeat import blocked over private meals");
 }
 if (!peer.HasExited) { peer.Kill(); await peer.WaitForExitAsync(); }
 if (automation) {

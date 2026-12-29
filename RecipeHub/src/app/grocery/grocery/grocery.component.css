@@ -599,6 +599,13 @@
 }
 .shopping-controls button { min-height:40px; }
 .shopping-tools { container-type:inline-size; }
+:host-context([data-theme='dark']) .grocery-offers-panel.shopping-tools {
+    background:#111827;
+    color:#e2e8f0;
+    border-color:rgba(148,163,184,.24);
+    color-scheme:dark;
+}
+:host-context([data-theme='dark']) .shopping-controls input::placeholder { color:#94a3b8; }
 @container (max-width:550px) {
     .shopping-controls button { flex:1 1 auto; }
 }

@@ -152,6 +152,8 @@ public sealed class AssistantAccess(AssistantOptions options, RecipeHubContext d
                 throw;
             }
         });
+        owner.MapPost("/prepare", (PeriodRequest body, HttpContext http, AssistantPlanning p) =>
+            p.PrepareForOwner(http.User.AccountId(), body, http.RequestAborted));
         owner.MapGet("/draft/{id:guid}", (Guid id, HttpContext http, AssistantPlanning p) =>
             p.OwnerReview(http.User.AccountId(), id, null));
         owner.MapPost("/draft/{id:guid}", (Guid id, ReviewDecision body, HttpContext http, AssistantPlanning p) =>

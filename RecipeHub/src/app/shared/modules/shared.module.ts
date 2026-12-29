@@ -27,6 +27,7 @@ import { DatePickerComponent } from '../date-picker/date-picker.component';
 import { RecipeSelectionModalComponent } from '../recipe-selection-modal/recipe-selection-modal.component';
 import { RecipeImageComponent } from '../recipe-image/recipe-image.component';
 import { LocationComponent } from '../deals/location.component';
+import { PeriodComponent } from '../deals/period.component';
 import { BasketComponent } from '../deals/basket.component';
 
 
@@ -36,6 +37,7 @@ import { BasketComponent } from '../deals/basket.component';
     CollectionShelfComponent,
     LocationComponent,
     BasketComponent,
+    PeriodComponent,
     Focus,
     SpinnerComponent,
     AlertComponent,
@@ -66,6 +68,7 @@ import { BasketComponent } from '../deals/basket.component';
     CollectionShelfComponent,
     LocationComponent,
     BasketComponent,
+    PeriodComponent,
     Focus,
     SpinnerComponent,
     AlertComponent,

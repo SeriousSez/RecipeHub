@@ -108,7 +108,7 @@ async function generate(p) {
         await saved(d);
         await d.locator('.shopping-controls button').first().click();
         await d.locator('.check-save').click();
-        await d.locator('.save-state').filter({hasText:'Saved 28'}).waitFor();
+        await d.locator('.save-state').filter({hasText:'Meals saved'}).waitFor();
         await d.locator('.planner').screenshot({path:out+'recovered.png'});
         assert.deepEqual(await rows(d),expected);
         current=m;
@@ -139,7 +139,7 @@ async function generate(p) {
         assert.ok(stock.some(s=>s.includes('Oats')));
         assert.equal(await m.evaluate(()=>window.gpsCalls),0);
         assert.equal(await d.evaluate(()=>window.gpsCalls),0);
-        assert.ok(await m.locator('.planner').getByText(/Gem denne uge/).count());
+        assert.ok(await m.locator('.planner').getByText(/Gem denne periode/).count());
         await m.locator('.week').scrollIntoViewIfNeeded();
         await m.screenshot({path:out+'mobile-viewport-da.png'});
         await m.setViewportSize({width:390,height:await m.evaluate(()=>document.documentElement.scrollHeight)});

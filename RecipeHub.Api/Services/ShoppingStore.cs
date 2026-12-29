@@ -7,11 +7,13 @@ using System.Globalization;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Threading.Tasks;
 
 namespace RecipeHub.Api.Services;
 
-public sealed record MealOccurrence(Guid EntryId, string Date, decimal Servings);
+public sealed record MealOccurrence(Guid EntryId, string Date, decimal Servings,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] decimal? Quantity = null);
 
 public sealed record ShoppingLine(Guid ItemId, string Name, decimal Amount, string AmountType,
     Guid? Id, string Category, string Description, DateTime? Created, string SourceWeek,
@@ -19,7 +21,8 @@ public sealed record ShoppingLine(Guid ItemId, string Name, decimal Amount, stri
     MealOccurrence[] Occurrences);
 
 public sealed record ShoppingChange(Guid OperationId, string Kind, ShoppingLine[] Items, Guid[] Ids,
-    string Week, Guid? SnapshotId, string Digest, int[] Accepted, bool Confirmed);
+    string Week, Guid? SnapshotId, string Digest, int[] Accepted, bool Confirmed,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string End = null);
 
 public sealed class ShoppingError(int status, string code) : Exception(code)
 {
@@ -68,8 +71,10 @@ public sealed class ShoppingStore(RecipeHubContext db)
             "edit" => lines.Length == 1 && ids.Length == 0,
             "add" => lines.Length > 0 && ids.Length == 0 && lines.All(l => l.SourceWeek == null),
             "planner" => planner && Date(change.Week) && lines.All(l => l.SourceWeek == change.Week),
-            "week" => lines.Length > 0 && ids.Length == 0 && Date(change.Week)
-                && lines.All(l => l.SourceWeek == change.Week && l.SourceRecipeId.HasValue),
+            "week" => lines.Length > 0 && ids.Length == 0 && PlanningPeriod.Parse(change.Week, change.End, out var period)
+                && lines.All(l => l.SourceWeek == change.Week && l.SourceRecipeId.HasValue &&
+                    (l.Occurrences == null ? change.End == null : l.Occurrences.Length > 0 &&
+                        l.Occurrences.All(o => period.Contains(o.Date) && o.Quantity == null))),
             "import" => lines.Length > 0 && ids.Length == 0 && change.SnapshotId.HasValue && change.SnapshotId != Guid.Empty,
             _ => false
         });
@@ -126,7 +131,8 @@ public sealed class ShoppingStore(RecipeHubContext db)
 
     public static string Tag(ShoppingList list) => list == null ? "\"0\"" : $"\"{list.Id}:{list.Version}\"";
 
-    public async Task<object> Apply(string owner, ShoppingList list, string match, ShoppingChange change, string planHash = null)
+    public async Task<object> Apply(string owner, ShoppingList list, string match, ShoppingChange change, string planHash = null,
+        List<ContributionSlice> reviewed = null)
     {
         Validate(change, planHash != null);
         if (string.IsNullOrWhiteSpace(match)) throw new ShoppingError(428, "if_match_required");
@@ -160,14 +166,29 @@ public sealed class ShoppingStore(RecipeHubContext db)
         }
 
         var ids = change.Ids ?? [];
+        if (change.Kind == "week")
+        {
+            PlanningPeriod.Parse(change.Week, change.End, out var period);
+            reviewed = await new WeeklyPlanner(db).Overlap(owner, list, period);
+            if (reviewed.Any(s => s.Row.Source == "planner" || s.Protected) ||
+                await db.WeeklyMeals.AnyAsync(m => m.OwnerId == owner && m.PlannedDate >= period.Start && m.PlannedDate <= period.End))
+                throw new ShoppingError(409, "review_week_required");
+        }
+        foreach (var slice in reviewed ?? [])
+        {
+            if (slice.Protected) throw new ShoppingError(409, "review_week_required");
+            if (slice.Keep.Length == 0) continue;
+            // Keep the surviving quantity on its original line, with a new sync stamp.
+            slice.Row.Amount -= slice.Remove;
+            slice.Row.Occurrences = JsonSerializer.Serialize(slice.Keep);
+            slice.Row.Stamp = change.OperationId;
+        }
         var targets = change.Kind switch {
-            "planner" or "week" => await Active(list.Id).Where(x => x.SourceWeek == change.Week).ToListAsync(),
+            "planner" or "week" => reviewed.Where(s => s.Keep.Length == 0).Select(s => s.Row).ToList(),
             "remove" or "transfer" => await Active(list.Id).Where(x => ids.Contains(x.ItemId)).ToListAsync(),
             _ => new List<ShoppingContribution>()
         };
         if (ids.Length != 0 && targets.Count != ids.Length) throw new ShoppingError(404, "item_missing");
-        if (change.Kind == "week" && targets.Any(x => x.Source == "planner"))
-            throw new ShoppingError(409, "review_week_required");
         if (change.Kind == "transfer")
         {
             var pantry = await PantryDocument.Open(db, owner);

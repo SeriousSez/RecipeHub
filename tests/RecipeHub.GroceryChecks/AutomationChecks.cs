@@ -17,7 +17,7 @@ sealed class FixtureClock : TimeProvider
     public override DateTimeOffset GetUtcNow() => DateTimeOffset.UtcNow + Offset;
 }
 
-sealed class FixturePrices : IGroceryOfferService
+sealed class FixturePrices(TimeProvider clock) : IGroceryOfferService
 {
     public int Calls;
     public bool Exhausted;
@@ -31,7 +31,7 @@ sealed class FixturePrices : IGroceryOfferService
             throw new Exception("Expected bounded saved-location query");
         if (Exhausted) throw new GroceryOfferProviderException(429);
         if (TimedOut) throw new TaskCanceledException("Provider deadline exceeded");
-        var day = TimeZoneInfo.ConvertTimeBySystemTimeZoneId(DateTime.UtcNow, "Europe/Copenhagen").Date;
+        var day = TimeZoneInfo.ConvertTimeBySystemTimeZoneId(clock.GetUtcNow().UtcDateTime, "Europe/Copenhagen").Date;
         var result = new GroceryOfferSearchResponse {
             Stores = [new() { Id = "demo" }], GeneratedAtUtc = DateTime.UtcNow,
             Providers = [new("ShelfAtlas", "ok", 1, 1, 0, 0), new("Madpris","ok",1,1,0,1)]
@@ -210,6 +210,50 @@ static class AutomationChecks
             "SECURITY1 session stamp change invalidates assistant access");
     }
 
+    public static async Task Ranges(RecipeHubContext db, HttpClient owner, string id)
+    {
+        var targets = new { adults = 1, budget = 460, kcalMin = 1400, kcalMax = 1800, proteinMin = 120, proteinMax = 140,
+            distinct = 4, minutes = 30, freezer = true, batch = true, sessions = 3, visits = 2,
+            usePantry = true, useCampaigns = true, economy = true, avoid = new[] { "pork","fish" } };
+        var place = new { label = "Test", latitude = 55.396, longitude = 10.389, radiusKm = 10,
+            preferredChains = new[] { "Netto" }, excludedChains = new[] { "Lidl" }, memberships = Array.Empty<string>() };
+        (await owner.PutAsJsonAsync("/assistant/preferences",targets)).EnsureSuccessStatusCode();
+        (await owner.PutAsJsonAsync("/grocery/preferences",place)).EnsureSuccessStatusCode();
+        using var c = Client(owner,(await Connect(owner,All)).Str("access_token"));
+        const string start = "2026-12-29";
+        foreach (var end in new[] { "2026-12-28","2027-01-12","2026-12-30T00:00:00Z","2026-02-29","invalid" })
+            Check((await Json(await Call(c,"get_week",new {start,end}))).GetProperty("error").GetProperty("code").GetInt32() == -32602,
+                "invalid end " + end);
+        var six = new { start, end = "2027-01-03", operationId = Guid.NewGuid() };
+        var draft = await Result(c,"prepare_week",six);
+        var report = draft.GetProperty("report");
+        var op = new { six.operationId };
+        Check(draft.GetProperty("days").GetArrayLength() == 6 && draft.Str("end") == six.end &&
+            report.GetProperty("effectiveBudget").GetDecimal() == 394.29m && report.Str("budgetSource") == "proportional" &&
+            (await Result(c,"preview_week",op)).Str("version") == draft.Str("version") &&
+            draft.Str("reviewUrl").EndsWith("/assistant?draft=" + six.operationId) &&
+            (await Result(c,"get_week",new {start})).Str("end") == "2027-01-04", "six-day review, 460 × 6/7 and default duration");
+        var route = "/assistant/draft/" + six.operationId + "/save";
+        var consent = new { approve = true, version = draft.Str("version") };
+        var saves = await Task.WhenAll(owner.PostAsJsonAsync(route,consent),owner.PostAsJsonAsync(route,consent));
+        var receipt = await Result(c,"get_receipt",op);
+        Check(saves.All(s => s.IsSuccessStatusCode) && receipt.GetProperty("saved").GetBoolean() &&
+            (await Result(c,"get_week",new {start,six.end})).GetProperty("entries").GetArrayLength() == 24 &&
+            await db.WeeklyMeals.CountAsync(x => x.OwnerId == id) == 24 &&
+            await db.Recipes.CountAsync(x => x.Creator.Id == id) == 0, "atomic owner save, receipt replay, 24 private meals");
+        var day = await Result(c,"prepare_week",new { start, end=start, operationId=Guid.NewGuid(), budget=550 });
+        Check(day.GetProperty("days").GetArrayLength() == 1 &&
+            day.GetProperty("report").GetProperty("effectiveBudget").GetInt32() == 550 &&
+            day.GetProperty("replace").GetBoolean() && day.GetProperty("changes").GetProperty("previous").GetArrayLength() == 4,
+            "single day, explicit override above weekly budget and overlap");
+        var fortnight = await Result(c,"prepare_week",new {start,end="2027-01-11",operationId=Guid.NewGuid()});
+        Check(fortnight.GetProperty("days").GetArrayLength() == 14 &&
+            fortnight.GetProperty("report").GetProperty("effectiveBudget").GetInt32() == 920,
+            "fourteen inclusive days across calendar weeks and year");
+        var output = Path.GetDirectoryName(Environment.GetEnvironmentVariable("SHOP_SQL"));
+        await File.WriteAllTextAsync(Path.Combine(output,"ranges.json"),JsonSerializer.Serialize(new[]{ draft,day,fortnight }));
+    }
+
     static async Task Demonstrate(RecipeHubContext db, HttpClient owner, string id, HttpClient other,
         HttpClient assistant, HttpClient foreign, FixturePrices prices)
     {
@@ -298,7 +342,7 @@ static class AutomationChecks
         Check((await other.PostAsJsonAsync(route, approval)).StatusCode == HttpStatusCode.NotFound &&
             (await owner.PostAsJsonAsync(route, approval with { version = "stale" })).StatusCode == HttpStatusCode.PreconditionFailed &&
             (await owner.PostAsJsonAsync(route, approval)).IsSuccessStatusCode, "owner approves exact preview");
-        await db.Database.ExecuteSqlRawAsync("ALTER TABLE WeeklyMeals ADD CONSTRAINT FailAssistant CHECK (JSON_EXTRACT(Document, '$.Adults') <> 1)");
+        await db.Database.ExecuteSqlRawAsync("ALTER TABLE WeeklyMeals ADD CONSTRAINT FailAssistant CHECK (PlannedDate NOT BETWEEN '2027-01-04' AND '2027-01-10' OR JSON_EXTRACT(Document, '$.Adults') <> 1)");
         Check((await Call(assistant,"save_week",operation)).StatusCode == HttpStatusCode.InternalServerError &&
             (await Version()).Equals(baseline) && await Failure(assistant,"get_receipt",operation) == "not_found",
             "interruption rolls back list and receipt");

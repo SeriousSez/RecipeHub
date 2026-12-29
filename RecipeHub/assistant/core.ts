@@ -1,6 +1,6 @@
 // Shared by the Node CLI and the server's isolated managed JS engine.
-import { candidates, planWeek, Targets, Meal } from '../src/app/shared/deals/planner';
-import { ShoppingOptions } from '../src/app/shared/deals/basket';
+import { candidates, planWeek, Targets, Meal, periodBudget, conflicts } from '../src/app/shared/deals/planner';
+import { priceState, ShoppingOptions } from '../src/app/shared/deals/basket';
 import { normalizedName } from '../src/app/shared/utils/servings';
 import { PantryItem } from '../src/app/pantry/pantry-item.interface';
 import { Recipe } from '../src/app/recipe/models/recipe.interface';
@@ -13,27 +13,36 @@ declare const MANAGED: boolean;
 const managed = typeof MANAGED !== 'undefined' && MANAGED;
 
 interface Input {
-    recipes: Recipe[];
+    recipes: (Recipe & {owned?:boolean})[];
     targets: Targets & { avoid: string[], visits: number, sessions: number };
     stock: PantryItem[];
     options: ShoppingOptions;
     prices?: GroceryOfferSearchResponse;
     day: string;
+    start?: string;
+    days?: number;
+    budget?: number;
     language: 'en' | 'da';
 }
 
-export function prepare({ recipes, targets, stock, options, prices, day, language }: Input) {
+export function prepare({ recipes, targets: saved, stock, options, prices, day, start = day, language, days: length = 7, budget }: Input) {
+    const targets = { ...saved, days: length, budget: periodBudget(saved.budget, length, budget),
+        sessions: Math.min(length, Math.ceil(saved.sessions * length / 7)) };
     const labels: Record<string,string> = (language === 'da' ? da : en).deal;
     const available = new Set(stock.filter(x => x.amount && x.amount > 0 &&
         (!x.expirationDate || x.expirationDate.slice(0,10) >= day)).map(x => normalizedName(x.name)));
     const hits = (r: Recipe) => r.ingredients.filter(i => available.has(normalizedName(i.name))).length;
     // The shared candidate selector limits terms and library recipes. Prefer stock before that cutoff.
-    const usable = recipes.filter(r => r.ingredients.every(i => i.name?.trim() && i.amountType?.trim()));
-    const all = candidates(usable.sort((a,b) => hits(b) - hits(a)), { ...targets, days: 7 }, targets.avoid);
+    const usable = recipes.filter(r => r.instructions?.trim() && r.ingredients.every(i => i.name?.trim() && i.amountType?.trim()));
+    const all = candidates(usable.sort((a,b) => Number(!!b.owned) - Number(!!a.owned) || hits(b) - hits(a)), targets, targets.avoid);
     let mains = 0;
     const pool = managed ? all.filter(m => m.slot !== 'main' || ++mains <= 8) : all;
-    if (!prices) return Array.from(new Set(pool.flatMap(m => m.items.map(i => i.name))));
-    const plan = planWeek(pool, { ...targets, days: 7 }, prices, stock, options, targets.visits, day, managed ? 4 : 48);
+    if (!prices) {
+        // Keep the 16-term provider request useful even with a long catalogue recipe.
+        const items = pool.filter(m => !m.recipeId).concat(pool.filter(m => m.recipeId));
+        return Array.from(new Set(items.flatMap(m => m.items.map(i => i.name))));
+    }
+    const plan = planWeek(pool, targets, prices, stock, options, targets.visits, day, managed ? 4 : 48, start);
     if (!plan) return null;
     const title = (m: Meal) => m.recipeId ? m.title : labels[m.title];
     const batch = (m: Meal) => targets.freezer && m.freezes && targets.batch;
@@ -60,15 +69,31 @@ export function prepare({ recipes, targets, stock, options, prices, day, languag
     }
     const starts = [...sessions].sort((a,b) => a-b);
     const schedule = starts.map((day,i) => ({ day, cook: batches
-        .filter(b => b.days[0] >= day && b.days[0] < (starts[i+1] ?? 8))
+        .filter(b => b.days[0] >= day && b.days[0] < (starts[i+1] ?? length + 1))
         .map(b => ({title:title(b.meal), servings:b.days.length * targets.adults})) }));
     const b = plan.strategies.convenient;
     const complete = !b.missing.length && b.currency === 'DKK' && b.checkout != null;
     const checkout = complete ? b.checkout : null;
+    const gaps = conflicts(plan, targets);
+    const suggestions = language === 'da' ? {
+        budget: 'Hæv periodens budget eller brug flere varer fra dit forråd.',
+        nutrition: 'Tilføj flere egnede opskrifter eller justér de daglige mål.',
+        prices: 'Kontrollér manglende priser før køb eller vælg andre butikker.',
+        variety: 'Sænk antallet af forskellige hovedretter eller tilføj flere opskrifter.'
+    } : {
+        budget: 'Raise the period budget or use more pantry ingredients.',
+        nutrition: 'Add eligible recipes or adjust the daily nutrition targets.',
+        prices: 'Check missing prices before buying or select other stores.',
+        variety: 'Reduce the number of distinct mains or add eligible recipes.'
+    };
     return { days, report: {
+        effectiveBudget: targets.budget, weeklyBudget: saved.budget,
+        budgetSource: budget != null ? 'override' : length === 7 ? 'weekly' : 'proportional',
+        conflicts: gaps, alternatives: gaps.map(key => suggestions[key]),
         language, pricingDay: day, targets, meetsTargets: plan.meetsTargets,
         dailyPerAdult: plan.menu.map(({kcal,protein}) => ({kcal, protein})), schedule,
-        preparation: language === 'da' ? 'Frys ekstra portioner. Lav de øvrige måltider på dagen.' :
+        preparation: !schedule.length ? (language === 'da' ? 'Lav måltiderne på dagen.' : 'Prepare meals on the day.') :
+            language === 'da' ? 'Frys ekstra portioner. Lav de øvrige måltider på dagen.' :
             'Freeze extra portions. Prepare the other meals on the day.',
         pantryUsed: b.pantry, providers: prices.providers, storesCovered: prices.stores.length,
         currency: b.currency, checkout, pricedSubtotal: b.checkout, missing: b.missing,
@@ -78,7 +103,7 @@ export function prepare({ recipes, targets, stock, options, prices, day, languag
         purchases: b.lines.map(({name, packages, checkout, offer}) => ({
             name, packages, checkout, chain: offer.chainName, store: offer.storeName, product: offer.productName,
             packageSize: offer.packageSize, provider: offer.provider, kind: offer.priceKind,
-            status: offer.priceStatus, validTo: offer.validTo, membershipRequired: offer.membershipRequired
+            status: priceState(offer,day), validTo: offer.validTo, membershipRequired: offer.membershipRequired
         }))
     }};
 }

@@ -23,12 +23,22 @@
             </section>
         } @else if (draft; as d) {
             <section>
-                <h2>{{ day(d.start,0) }} – {{ day(d.start,6) }} · {{ (d.adults === 1 ? 'assistant.oneAdult' : 'assistant.adults') | translate:{count:d.adults} }}</h2>
+                <h2>{{ day(d.start,0) }} @if (d.days.length > 1) { – {{ day(d.start,d.days.length-1) }} } · {{ (d.adults === 1 ? 'assistant.oneAdult' : 'assistant.adults') | translate:{count:d.adults} }}</h2>
                 <small>{{ 'assistant.expires' | translate }} {{ expiration(d.expiresUtc) }}</small>
                 <div class="plan-summary" [class.partial]="d.report.checkout == null">
-                    <div>{{ 'assistant.budget'|translate }}<strong>{{ format.amount.format(d.report.targets.budget) }} DKK</strong></div>
+                    <div>{{ 'period.budget'|translate }}<strong>{{ format.price.format(d.report.effectiveBudget ?? d.report.targets.budget) }} DKK</strong>
+                        @if (d.report.budgetSource === 'override') { {{ 'period.explicit'|translate }} }
+                        @else if (d.report.weeklyBudget) { {{ d.report.weeklyBudget }} DKK × {{ d.days.length }} / 7 }
+                    </div>
+                    <div>{{ 'period.perAdult'|translate }}
+                        <strong>{{ d.report.targets.kcalMin }}–{{ d.report.targets.kcalMax }} kcal</strong>
+                        {{ d.report.targets.proteinMin }}–{{ d.report.targets.proteinMax }} g {{ 'deal.protein'|translate }}
+                    </div>
                     <div>{{ (d.report.checkout == null ? 'assistant.subtotal' : 'assistant.checkout')|translate }}
                         <strong>{{ (d.report.checkout ?? d.report.pricedSubtotal) == null ? '—' : format.price.format(d.report.checkout ?? d.report.pricedSubtotal!) + ' DKK' }}</strong>
+                        @if (d.report.remainingBudget != null) {
+                            {{ 'period.remainingBudget'|translate }} · {{ format.price.format(d.report.remainingBudget) }} DKK
+                        }
                     </div>
                 </div>
                 @if (d.report.checkout == null) {
@@ -40,6 +50,11 @@
                         {{ 'assistant.partial'|translate }}
                     </div>
                 } @else if (!d.report.meetsTargets) { <p class="attention">{{ 'assistant.gaps' | translate }}</p> }
+                @if (d.report.conflicts?.length) {
+                    <div class="coverage"><b>{{ 'period.alternative'|translate }}</b>
+                        @for (issue of d.report.conflicts; track issue) { <div>{{ ('period.issue_' + issue)|translate }}</div> }
+                    </div>
+                }
                 <small>{{ 'assistant.estimate'|translate }}</small>
                 <div class="sources">@for (provider of d.report.providers; track $index) {
                     <small>{{ provider.provider === 'catalogue' ? ('assistant.catalogue'|translate) :
@@ -50,11 +65,11 @@
                     @for (meals of d.days; track $index; let i = $index) {
                         <div>
                             <b>{{ day(d.start,i) }}
-                                <small>{{ d.report.dailyPerAdult[i].kcal }} kcal · {{ format.amount.format(d.report.dailyPerAdult[i].protein) }} g {{ 'deal.protein'|translate }}</small>
+                                <small>{{ format.amount.format(d.report.dailyPerAdult[i].kcal) }} kcal · {{ format.amount.format(d.report.dailyPerAdult[i].protein) }} g {{ 'deal.protein'|translate }}</small>
                             </b>
                             @for (dish of meals; track $index) {
                                 <details><summary><small>{{ ('deal.slot' + $index)|translate }}</small>{{ dish.title }}</summary>
-                                    <small>{{ dish.kcal }} kcal · {{ format.amount.format(dish.protein) }} g {{ 'deal.protein'|translate }}</small>
+                                    <small>{{ format.amount.format(dish.kcal) }} kcal · {{ format.amount.format(dish.protein) }} g {{ 'deal.protein'|translate }}</small>
                                     @for (item of dish.items; track $index) { <small>{{ ingredient(item.name) }} · {{ quantity(item.amount,item.amountType) }}</small> }
                                     {{ dish.instructions }}
                                 </details>
@@ -86,7 +101,7 @@
                         <h3>{{ 'assistant.prices' | translate }}</h3>
                         @for (line of d.report.purchases; track $index) {
                             <div class="line">
-                                <span>{{ line.packages }} × {{ ingredient(line.name) }}
+                                <span>{{ line.packages }} × {{ ingredient(line.name) }} @if (line.packageSize) { · {{ line.packageSize }} }
                                     <small>{{ line.chain }} · {{ (line.status === 'verified' ? 'deal.verified' : 'deal.estimate')|translate }}
                                         @if (line.membershipRequired) { · {{ 'deal.member'|translate }} }
                                         @if (line.validTo) { · {{ line.validTo.slice(0,10) }} }
@@ -97,6 +112,13 @@
                         }
                     </div>
                 </div>
+                @if (d.changes.retained?.length) {
+                    <h3>{{ 'period.keep'|translate }}</h3>
+                    <p class="attention">{{ 'period.extra'|translate }}</p>
+                    @for (item of d.changes.retained; track $index) {
+                        <div>{{ day(item.plannedDate,0) }} · {{ slot(item.mealSlot) }} · {{ item.servings }} × {{ item.title }}</div>
+                    }
+                }
                 @if (d.replace) {
                     <h3 class="attention">{{ 'assistant.remove'|translate }}</h3>
                     @for (item of d.changes.current.concat(d.changes.previous); track $index) {
@@ -140,6 +162,18 @@
                         {{ 'assistant.review' | translate }} →
                     </a>
                 }
+            </section>
+            <section class="interactive">
+                <h2>{{ 'period.create'|translate }}</h2>
+                <app-period [(value)]="period" [weekly]="s.preferences?.budget" [disabled]="busy"></app-period>
+                @if (!s.preferences || dirty) { <p class="note">{{ 'period.saveFirst'|translate }}</p> }
+                @if (s.preferences && !s.hasLocation && !needsLocation) {
+                    <app-shopping-location (locationSaved)="locationSaved()"></app-shopping-location>
+                }
+                <button class="btn btn-primary prepare-period" [disabled]="!canPrepare" (click)="prepare()">
+                    {{ (busy ? 'grocery.searchingNearbyOffers' : 'period.prepare')|translate }}
+                </button>
+                @if (error === 'no_plan') { <p class="attention">{{ 'assistant.no_plan'|translate }}</p> }
             </section>
             <div class="workspace" (input)="edit()">
                 <section class="preferences">
@@ -258,6 +292,15 @@
     @if (!status || id || request) {
         @if (error) { <p role="alert">{{ ('assistant.' + error)|translate }}</p> }
         @if (message) { <p role="status">{{ ('assistant.' + message)|translate }}</p> }
-        @if (message === 'approved') { <a routerLink="/food-plan">{{ 'foodPlan.heading'|translate }}</a> }
+        @if (message === 'approved' && savedRange) {
+            <section class="saved-period">
+                <h2>{{ day(savedRange.start,0) }} @if (savedRange.end && savedRange.start !== savedRange.end) { – {{ day(savedRange.end,0) }} }</h2>
+                <p>{{ 'period.receipt'|translate:{meals:savedCount,lines:savedLines} }}</p>
+                <div class="actions">
+                    <a class="btn btn-primary" routerLink="/food-plan" [queryParams]="{start:savedRange.start,end:savedRange.end}">{{ 'foodPlan.heading'|translate }}</a>
+                    <a routerLink="/grocery">{{ 'period.list'|translate }} →</a>
+                </div>
+            </section>
+        }
     }
 </main>

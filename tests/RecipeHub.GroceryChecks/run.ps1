@@ -18,7 +18,7 @@ if ($LASTEXITCODE) { throw 'Fixture build failed' }
 $env:SHOP_SQL = Join-Path (New-Item -ItemType Directory -Force "$PSScriptRoot/../../artifacts") "upgrade.sql"
 $env:MYSQL_PASSWORD = [guid]::NewGuid().ToString('N')
 $env:MYSQL_ROOT_PASSWORD = [guid]::NewGuid().ToString('N')
-$id = docker run --pull=never --rm -d -e MYSQL_ROOT_PASSWORD -e MYSQL_DATABASE=shopping_fixture -e MYSQL_USER=fixture -e MYSQL_PASSWORD -p 127.0.0.1::3306 mysql:8.4
+$id = docker run --pull=never --rm -d --tmpfs /var/lib/mysql -e MYSQL_ROOT_PASSWORD -e MYSQL_DATABASE=shopping_fixture -e MYSQL_USER=fixture -e MYSQL_PASSWORD -p 127.0.0.1::3306 mysql:8.4
 if ($LASTEXITCODE -or $id -notmatch '^[a-f0-9]{64}$') { throw 'Expected an isolated MySQL 8.4 container' }
 try {
     $env:SHOP_PORT = (docker port $id 3306/tcp).Split(':')[-1]
@@ -31,7 +31,7 @@ try {
     if ($Preferences) {
         $env:FIXTURE_SIGNER = [Convert]::ToBase64String([System.Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
         Copy-Item "$PSScriptRoot/../../.build/assistant/planner.js" "$PSScriptRoot/bin/Release/$target/planner.js" -Force
-        foreach ($stage in 'setup','nav','restart','noemail','sunday','desktop','summer') {
+        foreach ($stage in 'setup','nav','restart','noemail','sunday','flex','desktop','summer') {
             # Fresh worker process for every stage, same private MySQL instance and signing key.
             dotnet "$PSScriptRoot/bin/Release/$target/RecipeHub.GroceryChecks.dll" --preferences-fixture $stage
             if ($LASTEXITCODE) { throw "Assistant fixture failed in $stage" }

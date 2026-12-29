@@ -8,8 +8,10 @@ import { Subscription, timeout, finalize } from 'rxjs';
 import { Recipe } from '../../recipe/models/recipe.interface';
 import { recipeUnit } from '../../recipe/models/recipe-format';
 import { GroceryOfferSearchResponse } from '../models/grocery-offer-search.interface';
+import { optimize } from './basket';
 import { ShoppingLocation } from './shopping-location.service';
-import { candidates, example, Meal, Plan, planWeek, Targets } from './planner';
+import { Period, duration, preset, shift, validPeriod } from './period.component';
+import { candidates, conflicts, example, Meal, periodBudget, Plan, planWeek, Targets } from './planner';
 
 interface Row { name: string; amount: number; amountType: string; }
 interface Review {
@@ -28,14 +30,26 @@ export class PlannerComponent implements OnChanges, OnDestroy {
     @Input() avoid = '';
     @Output() avoidChange = new EventEmitter<string>();
     targets: Targets = example();
-    readonly fields = ['adults', 'days', 'budget', 'minutes', 'kcalMin', 'kcalMax', 'proteinMin', 'proteinMax', 'distinct'] as const;
+    readonly switches = ['repeatBreakfast','repeatSnack','batch','freezer'] as const;
+    readonly fields = ['adults', 'minutes', 'kcalMin', 'kcalMax', 'proteinMin', 'proteinMax', 'distinct'] as const;
     plan?: Plan;
     results?: GroceryOfferSearchResponse;
     noPantry = false;
     busy = false;
     error = '';
     progress = { done: 0, total: 0, found: 0 };
-    start = this.monday(new Date());
+    period:Period = preset('week');
+    weekly = 460;
+    saved?:Targets & {avoid:string[], usePantry:boolean, visits:number};
+    useSaved = false;
+    private preferences?:Subscription;
+    private preferenceOwner?:string|null;
+    loadingPreferences = false;
+    private assistantApi:string;
+    private attempt?:{ key:string; operationId:string };
+    get start() { return this.period.start; }
+    get issues() { return this.plan ? conflicts(this.plan,this.targets) : []; }
+    date(day:number) { return shift(this.start,day); }
     replace = false;
     review?: Review;
     saving = false;
@@ -46,16 +60,11 @@ export class PlannerComponent implements OnChanges, OnDestroy {
     private saveRequest?: Subscription;
     private readonly api: string;
 
-    private monday(date: Date) {
-        date.setDate(date.getDate() - (date.getDay()+6)%7);
-        return date.toLocaleDateString('sv-SE');
-    }
-
-    move(days: number) {
-        const date = new Date(this.start + 'T12:00:00');
-        date.setDate(date.getDate()+days);
-        this.start = this.monday(date);
-        this.resetReview();
+    selectPeriod(value:Period) {
+        this.clear();
+        this.period = value;
+        this.targets.days = duration(value);
+        this.targets.budget = periodBudget(this.weekly,this.targets.days,value.budget);
     }
 
     private get key() { return 'recipehub-week-receipt:' + this.users.groceryOwner(); }
@@ -72,7 +81,7 @@ export class PlannerComponent implements OnChanges, OnDestroy {
 
     private propose() {
         return { operationId: crypto.randomUUID(), start: this.start, adults: this.targets.adults,
-            replace: this.replace, confirmed: false, pantryTag: this.pantryTag,
+            replace: this.replace, confirmed: false, usePantry: this.saved?.usePantry ?? true, pantryTag: this.pantryTag,
             days: this.plan!.menu.map(day => day.meals.map(m => ({
                 title: this.label(m), recipeId: m.recipeId, kcal: m.kcal, protein: m.protein, minutes: m.minutes,
                 instructions: m.recipeId ? m.instructions : this.translate.instant('deal.' + m.title + 'Steps'),
@@ -82,13 +91,24 @@ export class PlannerComponent implements OnChanges, OnDestroy {
     }
 
     inspect() {
-        if (!this.ready || !this.plan || this.plan.menu.length !== 7) return;
+        if (!this.ready || !this.plan || this.plan.menu.length !== duration(this.period)) return;
         this.resetReview();
         const body = this.propose();
         this.saving = true;
         this.saveRequest = this.http.post<Review>(this.api + 'preview', body).pipe(
             timeout(15000), finalize(() => this.saving = false)).subscribe({
-            next: value => { this.review = value; this.proposal = body; },
+            next: value => {
+                this.review = value;
+                this.proposal = body;
+                // Reprice the exact net quantities after server-side reservations
+                // for retained meals. They have already been deducted from these rows.
+                if (this.plan && this.results) {
+                    const net = value.needs.map(row => ({...row,description:'',created:'',image:null}));
+                    const strategies = optimize(net,this.results.offers,[],this.location.options,this.visits);
+                    this.plan = {...this.plan,strategies};
+                    this.plan.meetsTargets = this.issues.length === 0;
+                }
+            },
             error: () => this.status = 'changed'
         });
     }
@@ -103,7 +123,7 @@ export class PlannerComponent implements OnChanges, OnDestroy {
         const headers = { 'If-Match': this.review.tag };
         this.saveRequest = this.http.post(this.api + 'confirm', { ...this.proposal, confirmed: true }, {headers})
             .pipe(timeout(20000), finalize(() => this.saving = false)).subscribe({
-                next: () => this.saved(key,id),
+                next: () => this.onSaved(key,id),
                 error: e => {
                     if (this.key !== key) return;
                     if ([400,403,409,412,428].includes(e.status)) {
@@ -122,7 +142,7 @@ export class PlannerComponent implements OnChanges, OnDestroy {
         this.saving = true;
         this.saveRequest = this.http.get(this.api + 'receipt/' + encodeURIComponent(id))
             .pipe(timeout(12000), finalize(() => this.saving = false)).subscribe({
-                next: () => this.saved(key,id),
+                next: () => this.onSaved(key,id),
                 error: e => {
                     if (key !== this.key) return;
                     if (e.status === 404) {
@@ -138,7 +158,7 @@ export class PlannerComponent implements OnChanges, OnDestroy {
         this.recovery = '';
     }
 
-    private saved(key: string, id: string) {
+    private onSaved(key: string, id: string) {
         if (key !== this.key) return;
         this.forget(key,id);
         this.resetReview();
@@ -150,8 +170,11 @@ export class PlannerComponent implements OnChanges, OnDestroy {
     private locationChange: Subscription;
     constructor(public location: ShoppingLocation, public translate: TranslateService,
                 private http: HttpClient, config: ConfigService, private groceries: GroceryService, private users: UserService) {
+        this.assistantApi = config.getApiURI() + '/assistant';
+        this.loadPreferences();
         this.api = config.getApiURI() + '/foodplan/week/';
         this.locationChange = location.changed.subscribe(() => {
+            if (this.preferenceOwner !== this.users.groceryOwner()) this.loadPreferences();
             this.saveRequest?.unsubscribe();
             this.resetReview();
             this.plan = this.results = undefined;
@@ -160,13 +183,35 @@ export class PlannerComponent implements OnChanges, OnDestroy {
         });
         this.readPending();
     }
+    private loadPreferences() {
+        this.preferences?.unsubscribe();
+        this.saved = this.attempt = undefined;
+        this.useSaved = false;
+        this.targets = example();
+        this.weekly = this.targets.budget;
+        this.selectPeriod(this.period);
+        const owner = this.preferenceOwner = this.users.groceryOwner();
+        if (!owner || !this.location.authenticated) return;
+        this.loadingPreferences = true;
+        this.preferences = this.http.get<{preferences?:NonNullable<PlannerComponent['saved']>,hasLocation:boolean}>(this.assistantApi)
+            .pipe(timeout(10000),finalize(() => this.loadingPreferences = false)).subscribe({
+                next: s => {
+                    if (!s?.preferences || this.users.groceryOwner() !== owner) return;
+                    this.saved = s.preferences;
+                    this.weekly = this.saved.budget;
+                    this.targets = {...this.saved,days:duration(this.period)};
+                    this.useSaved = s.hasLocation;
+                    this.selectPeriod(this.period);
+                }, error: () => { /* Manual planning remains available without the assistant. */ }
+            });
+    }
     private readPending() {
         this.recovery = '';
         try { if (this.location.authenticated) this.recovery = localStorage.getItem(this.key) ?? ''; }
         catch { this.status = 'storage'; }
     }
     ngOnChanges() { this.clear(); }
-    ngOnDestroy() { this.clear(); this.locationChange.unsubscribe(); }
+    ngOnDestroy() { this.preferences?.unsubscribe(); this.clear(); this.locationChange.unsubscribe(); }
     clear() {
         this.request?.unsubscribe();
         this.saveRequest?.unsubscribe();
@@ -179,20 +224,41 @@ export class PlannerComponent implements OnChanges, OnDestroy {
     preset() {
         this.clear();
         this.targets = example();
+        this.weekly = this.saved?.budget ?? this.targets.budget;
+        this.selectPeriod(preset('week'));
         this.avoidChange.emit('pork, fish');
     }
     label(m: Meal) { return m.recipeId ? m.title : this.translate.instant('deal.' + m.title); }
     unit(label: string, n: number) { return recipeUnit(label, this.translate, n); }
     get valid() {
         const t = this.targets;
-        return this.fields.every(k => Number.isSafeInteger(t[k]) && t[k] > 0) &&
-            t.kcalMax >= t.kcalMin && t.proteinMax >= t.proteinMin && t.days <= 7 && t.adults <= 10 && t.distinct <= 6;
+        if (!validPeriod(this.period)) return false;
+        if (this.useSaved) return !!this.saved;
+        return this.fields.every(k => Number.isSafeInteger(t[k]) && t[k] >= (k.startsWith('protein') ? 0 : 1)) &&
+            t.kcalMax >= t.kcalMin && t.proteinMax >= t.proteinMin && t.days <= 14 && t.adults <= 10 && t.distinct <= 6;
     }
     generate() {
-        if (!this.valid || this.busy) return;
+        if (!this.valid || this.busy || this.loadingPreferences) return;
         this.clear();
-        const avoid = this.avoid.split(',').map(s => s.trim()).filter(Boolean);
-        const pool = candidates(this.recipes, this.targets, avoid);
+        if (this.useSaved) {
+            const owner = this.users.groceryOwner();
+            const avoid = this.avoid.split(',').map(s => s.trim()).filter(Boolean);
+            const key = JSON.stringify([owner,this.period,avoid]);
+            if (this.attempt?.key !== key) this.attempt = {key,operationId:crypto.randomUUID()};
+            this.busy = true;
+            this.request = this.http.post<{operationId:string}>(this.assistantApi + '/prepare', {
+                ...this.period, avoid, operationId:this.attempt.operationId, language:this.translate.currentLang === 'da' ? 'da' : 'en'
+            }).pipe(finalize(() => this.busy = false)).subscribe({
+                next: d => {
+                    if (owner === this.users.groceryOwner()) window.location.assign('/assistant?draft=' + d.operationId);
+                },
+                error: e => this.error = e.error?.code === 'no_plan' ? 'noPlan' :
+                    e.error?.code === 'invalid_avoid' ? 'invalidAvoid' : 'planFailed'
+            });
+            return;
+        }
+        const avoid = [...new Set([...(this.saved?.avoid ?? []), ...this.avoid.split(',').map(s => s.trim()).filter(Boolean)])];
+        const pool = candidates(this.recipes.filter(r => r.instructions?.trim()), this.targets, avoid);
         const ingredientNames = Array.from(new Set(pool.flatMap(m => m.items.map(i => i.name))));
         if (!ingredientNames.length) { this.error = 'noPlan'; return; }
         this.busy = true;
@@ -206,7 +272,7 @@ export class PlannerComponent implements OnChanges, OnDestroy {
                     this.noPantry = stock == null;
                     this.results = offers;
                     this.pantryTag = pantryTag;
-                    this.plan = planWeek(pool, this.targets, offers, stock ?? [], this.location.options, this.visits);
+                    this.plan = planWeek(pool, this.targets, offers, this.saved?.usePantry === false ? [] : stock ?? [], this.location.options, this.visits, undefined, undefined, this.start);
                     if (!this.plan) this.error = 'noPlan';
                 },
                 error: () => this.error = 'planFailed'

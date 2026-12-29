@@ -6,7 +6,8 @@ import { Ingredient } from '../../recipe/models/ingredient.interface';
 import { GroceryIngredientOffer as Offer } from '../models/grocery-offer-search.interface';
 import { defaults, optimize, priceLine } from './basket';
 import { locate, ShoppingLocation } from './shopping-location.service';
-import { candidates, example, planWeek } from './planner';
+import { duration, preset, shift, validPeriod } from './period.component';
+import { candidates, conflicts, example, periodBudget, planWeek } from './planner';
 
 const item = (name = 'Chicken breast', amount = 750, amountType = 'Gram'): Ingredient =>
     ({ name, amount, amountType, description: '', created: '', image: null });
@@ -15,6 +16,46 @@ const offer = (overrides: Partial<Offer> = {}): Offer => ({
     offerId: 'a', chainName: 'A', storeName: 'Store', storeAddress: '', storeCity: '', distanceKm: 1,
     price: 40, currency: 'DKK', priceKind: 'regular', ...overrides
 });
+describe('Copenhagen planning periods', () => {
+    it('uses inclusive date arithmetic across year and DST boundaries', () => {
+        const today = '2026-12-29';
+        expect(preset('remaining',today)).toEqual({start:today,end:'2027-01-03'});
+        expect(preset('weekend',today)).toEqual({start:'2027-01-02',end:'2027-01-03'});
+        expect(preset('tomorrow',today)).toEqual({start:'2026-12-30',end:'2026-12-30'});
+        expect(preset('next',today)).toEqual({start:'2027-01-04',end:'2027-01-10'});
+        expect(duration(preset('remaining','2027-01-03'))).toBe(1);
+        expect(shift('2027-03-27',2)).toBe('2027-03-29');
+        expect(duration({start:today,end:'2027-01-11'})).toBe(14);
+        for (const end of ['','2026-12-28','2027-01-12','2026-12-32','2026-12-30T00:00:00Z'])
+            expect(validPeriod({start:today,end})).toBeFalse();
+    });
+    it('only credits dated pantry lots through their last usable meal', () => {
+        const t = {...example(),days:2,adults:2,distinct:1};
+        const pool = candidates([],t,[]).filter(m => ['bananaOats','potatoBowl','fruitSkyr'].includes(m.title));
+        const name = 'Frozen mixed vegetables';
+        const lot = {id:'a',name,amount:0.5,amountType:'kg',expirationDate:'2027-01-02'};
+        const stock = [lot,{...lot,id:'b'},{...lot,id:'c',amount:.1,expirationDate:null}];
+        const p = planWeek(pool,t,{offers:[],stores:[],generatedAtUtc:'',unmatchedIngredients:[]},
+            stock,defaults(),2,'2026-12-29',48,'2027-01-02')!;
+        // Two meals × two adults × 150g on day one, plus 100g with no expiry.
+        expect(p.strategies.convenient.pantry.find(x => x.name === name)?.amount).toBeCloseTo(700);
+        expect(p.strategies.convenient.missing).toContain(name);
+        expect(lot.amount).toBe(.5);
+    });
+    it('shows the closest alternative when nutrition and costs conflict', () => {
+        const t = {...example(),days:2,budget:1,proteinMin:1000,proteinMax:1200};
+        const pool = candidates([],t,['pork','fish']);
+        const offers = [...new Set(pool.flatMap(m => m.items.map(i => i.name)))].map(name =>
+            offer({ingredientName:name,price:10,packageSize:['Bananas','Apples','Eggs'].includes(name)?'6 stk':'1 kg'}));
+        const plan = planWeek(pool,t,{offers,stores:[],generatedAtUtc:'',unmatchedIngredients:[]},[],defaults(),2)!;
+        expect(plan.meetsTargets).toBeFalse();
+        expect(conflicts(plan,t)).toEqual(['budget','nutrition']);
+        expect(periodBudget(460,6)).toBe(394.29);
+        expect(periodBudget(460,2,580)).toBe(580);
+        expect(periodBudget(460,14)).toBe(920);
+    });
+});
+
 describe('Nearby grocery basket', () => {
     it('avoids extra stops for 15 øre but allows explicit zero thresholds', () => {
         const ingredients = [item('A',500),item('B',500)];
@@ -131,6 +172,8 @@ describe('Nearby grocery basket', () => {
         t.repeatSnack = false;
         expect(run(5, prices).meetsTargets).toBeFalse();
         expect(run(460, []).meetsTargets).toBeFalse();
+        expect(candidates([],t,['kylling','æg']).flatMap(m => m.items)
+            .some(i => ['Chicken breast','Eggs'].includes(i.name))).toBeFalse();
         expect(candidates([], t, ['chicken']).some(m => m.items.some(i => i.name === 'Chicken breast'))).toBeFalse();
     });
 });

@@ -31,6 +31,26 @@ assert(ajv.validate(shape.report, report));
 assert(ajv.validate(shape.report, partial));
 console.log('PASS 11 input and output schemas, review-only approval, receipt and report shapes');
 
+const ranges = require('../../artifacts/ranges.json');
+for (const proposal of ranges) {
+    for (const name of ['prepare_week','preview_week'])
+        assert(ajv.validate(tools[name].outputSchema,proposal), JSON.stringify(ajv.errors));
+    const {dayCount,start,end,operationId,days,report} = proposal;
+    assert(ajv.validate(tools.prepare_week.inputSchema,{start,end,operationId}));
+    assert(ajv.validate(tools.get_week.inputSchema,{start,end}));
+    assert.equal(dayCount,1+(Date.parse(end)-Date.parse(start))/86400000);
+    assert.equal(report.dailyPerAdult.length,dayCount);
+    assert.equal(days.length,dayCount);
+    assert.ok(report.dailyPerAdult.every(d => d.kcal >= 1400 && d.kcal <= 1800 && d.protein >= 120 && d.protein <= 140));
+    assert.ok(days.flat().every(m => m.instructions && m.items.length && m.kcal > 0));
+    const cook = report.schedule.flatMap(s=>s.cook);
+    assert.ok(report.schedule.every(s=>s.day >= 1 && s.day <= dayCount));
+    assert.equal(cook.reduce((sum,c)=>sum+c.servings,0),days.flat().filter(d=>d.batch).length * proposal.adults);
+}
+assert(!ajv.validate(shape.days,[]));
+assert(!ajv.validate(shape.days,Array(15).fill(days[0])));
+console.log('PASS actual one-, six- and fourteen-day tool outputs, nutrition, private recipes and batch totals');
+
 const imported = groceries.items.filter(x => x.source === 'planner');
 assert.equal(groceries.version,recovered.version);
 assert.equal(imported.length,needs.length);

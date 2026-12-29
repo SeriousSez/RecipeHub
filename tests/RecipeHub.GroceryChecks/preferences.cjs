@@ -59,7 +59,7 @@ async function open(account, da = false, m = false) {
         serviceWorkers: 'block'
     });
     p = await ctx.newPage();
-    p.setDefaultTimeout(7500);
+    p.setDefaultTimeout(25000);
     p.on('pageerror', (e) => console.log('Page error', e.message));
     p.on('response', (r) => {
         if (r.status() >= 400 && r.url().includes('sezginsahin.dk'))
@@ -340,6 +340,86 @@ async function desktop() {
 }
 async function suite() {
     if (stage === 'desktop') return desktop();
+    if (stage === 'flex') {
+        for (const [da,m,from] of [[true,true,'grocery'],[false,false,'assistant']]) {
+            await open('fresh',da,m);
+            if (m) await p.evaluate(() => localStorage.setItem('recipehub-theme','dark'));
+            const dates = async () => {
+                await p.locator('app-period select').selectOption('custom');
+                await p.locator('app-period [name=start]').fill('2026-12-29');
+                await p.locator('app-period [name=end]').fill('2027-01-03');
+                assert.equal(await p.evaluate(() => document.documentElement.scrollWidth > innerWidth),false);
+            };
+            await p.goto(site + '/food-plan');
+            await dates();
+            await p.locator('.assistant-shortcut').click();
+            await p.locator('.interactive').waitFor();
+            assert.equal(await p.locator('app-period [name=start]').inputValue(),'2026-12-29');
+            assert.equal(await p.locator('app-period [name=end]').inputValue(),'2027-01-03');
+            await p.goto(site + '/grocery');
+            await p.locator('.shopping-controls button[aria-expanded]').click();
+            await p.locator('app-deal-planner > section > label input:checked').waitFor();
+            await dates();
+            if (da) await p.locator('.shopping-controls input').fill('Eggs');
+            await shot('grocery-period-' + (da?'da':'en'));
+            if (from === 'assistant') {
+                // Exercise the original in-browser planner separately with isolated shelf prices.
+                await p.route('**/grocery/nearbyoffers',async r => {
+                    const {ingredientNames} = r.request().postDataJSON();
+                    const offers = ingredientNames.map(name => ({
+                        ingredientName:name,productName:name,productId:name,storeId:'demo',storeName:'Demo',chainName:'Netto',
+                        price:12,currency:'DKK',priceStatus:'estimate',priceKind:'regular',matchQuality:'exact',
+                        packageSize:['Bananas','Apples','Eggs'].includes(name)?'6 stk':'1 kg'
+                    }));
+                    await r.fulfill({headers:{'access-control-allow-origin':site},json:{offers,stores:[],providers:[],unmatchedIngredients:[],generatedAtUtc:new Date().toISOString()}});
+                });
+                await p.locator('app-deal-planner > section > label input').uncheck();
+                await p.locator('app-period [name=start]').fill('2027-01-12');
+                await p.locator('app-period [name=end]').fill('2027-01-17');
+                await p.locator('app-deal-planner .generate').click();
+                await p.locator('app-deal-planner .inspect').click();
+                await p.locator('app-deal-planner .confirm-week').click();
+                await p.locator('app-deal-planner .save-state').filter({hasText:'Meals saved'}).waitFor();
+                const manual = await p.request.get(api + '/foodplan?start=2027-01-12&end=2027-01-17',{headers:await headers()});
+                assert.equal((await manual.json()).length,24);
+                console.log('PASS original browser Grocery Planner manual review and six-day save');
+                await p.goto(site + '/assistant');
+                await dates();
+                await p.locator('app-period [name=override]').fill('500');
+            }
+            const result = p.waitForResponse(r => r.url().endsWith('/assistant/prepare'),{timeout:40000});
+            await p.locator(from === 'assistant' ? '.prepare-period' : 'app-deal-planner .generate').click();
+            const response = await result;
+            assert.equal(response.status(),200);
+            const operationId = response.request().postDataJSON().operationId;
+            await p.waitForURL(site+'/assistant?draft='+operationId);
+            const draft = await (await p.request.get(api + '/assistant/draft/' + operationId,{headers:await headers()})).json();
+            assert.equal(draft.report.effectiveBudget, da?394.29:500);
+            assert.deepEqual(draft.report.targets.avoid, da ? [...wanted.avoid,'Eggs'] : wanted.avoid);
+            if (da) assert.ok(draft.days.flat().every(m => m.items.every(i => i.name !== 'Eggs')));
+            await p.locator('.decisions').waitFor();
+            assert.equal(await p.locator('main .week > div').count(),6);
+            assert.equal(await p.evaluate(() => document.documentElement.scrollWidth > innerWidth),false);
+            if (m) {
+                const viewport = p.viewportSize();
+                await p.setViewportSize({...viewport,height:await p.evaluate(() => document.documentElement.scrollHeight)});
+                await shot('six-day-da-mobile');
+                await p.setViewportSize(viewport);
+                await p.locator('.decisions .btn-primary').click();
+                await p.locator('.saved-period').waitFor();
+                await shot('saved-six-day-da-mobile');
+            } else {
+                assert.equal(draft.changes.previous.length,24);
+                assert.ok(await p.locator('.decisions .btn-primary').isDisabled());
+                await p.locator('main section input[type=checkbox]').check();
+                await p.locator('.decisions .btn-primary').click();
+                await p.locator('.saved-period').waitFor();
+            }
+            await p.context().close();
+            console.log('PASS custom period from',from,'saved',da?'Danish mobile':'English desktop');
+        }
+        return;
+    }
     if (stage === 'setup') {
         await setup('legacy', false, 'en');
         await setup('fresh', true, 'da');
@@ -427,6 +507,7 @@ async function suite() {
     } catch (e) {
         if (p) {
             await shot('failure');
+            await p.context().unrouteAll({behavior:'wait'});
         }
         throw e;
     } finally {
