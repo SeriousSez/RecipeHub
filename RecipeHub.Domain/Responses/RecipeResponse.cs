@@ -8,6 +8,7 @@ namespace RecipeHub.Domain.Responses
         public Guid Id { get; set; }
         public string Title { get; set; }
         public string Creator { get; set; }
+        public bool CreatorPublic { get; set; }
         public string Description { get; set; }
         public string Instructions { get; set; }
         public string Language { get; set; }

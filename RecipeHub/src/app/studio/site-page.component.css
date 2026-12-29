@@ -23,7 +23,7 @@ header,footer,.shelf { display:flex; align-items:center; justify-content:space-b
 header { padding:2cqi 0; border-bottom:1px solid var(--rule); min-height:74px }
 nav { display:flex; align-items:center; gap:clamp(10px,2.1cqi,38px); flex-wrap:wrap; justify-content:center }
 button,a { font:inherit; color:inherit; background:none; text-decoration:none; padding:0; border:0 }
-button:hover,a:hover,.tile:hover h3 { text-decoration:underline; text-underline-offset:.25em; color:inherit }
+button:hover,a:hover,a.tile:hover h3 { text-decoration:underline; text-underline-offset:.25em; color:inherit }
 .tile:hover { text-decoration:none }
 button:focus-visible,a:focus-visible { outline:2px solid currentColor; outline-offset:4px }
 nav, .sharing,.byline,footer,.shelf a,.social { font:600 clamp(12px,1.04cqi,16px)/1.4 var(--body); letter-spacing:.015em }
@@ -81,7 +81,7 @@ section { margin-top:clamp(32px,var(--gap),122px); position:relative; scroll-mar
 [data-layout=centered] .banner { width:100%; height:clamp(200px,27cqi,510px) }
 .intro p,.prose p { margin-inline:auto }
 .tiles { display:grid; grid-template-columns:repeat(var(--columns), minmax(0,1fr)); gap:3cqi 2cqi; margin-top:2.35cqi }
-.tile { display:block; min-width:0; overflow:hidden; border-radius:var(--round) }
+.tile { position:relative; display:block; min-width:0; overflow:hidden; border-radius:var(--round) }
 .tile img,figure img { aspect-ratio:var(--aspect); transition:filter .25s }
 .tile:hover img { filter:brightness(.91) }
 .tile > div:last-child { padding:1.1em .1em .65em }

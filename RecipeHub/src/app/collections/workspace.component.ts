@@ -69,7 +69,7 @@ export class WorkspaceComponent implements OnInit, OnDestroy {
           const item = all.find(r => r.id === recipe);
           if (!item) { this.error = 'books.unavailable'; return; }
           if (this.draft && !this.contains(item.id))
-            this.ordered.push({ id: item.id, title: item.title, creator: item.creator, hasPhoto: !!item.image?.url });
+            this.ordered.push({ id: item.id, title: item.title, creator: item.creator, creatorPublic: item.creatorPublic, hasPhoto: !!item.image?.url });
         },
         error: () => this.error = 'books.failed'
       });

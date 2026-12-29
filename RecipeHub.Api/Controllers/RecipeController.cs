@@ -154,7 +154,7 @@ namespace RecipeHub.Api.Controllers
 
             BumpRecipeCacheVersion();
 
-            return new OkObjectResult(recipe);
+            return await Attributed(recipe);
         }
 
         [HttpPost("update")]
@@ -191,7 +191,7 @@ namespace RecipeHub.Api.Controllers
             if (result != null)
                 TriggerTranslationRefresh(result.Id);
 
-            return new OkObjectResult(result);
+            return await Attributed(result);
         }
 
         [HttpPost("deleterecipeingredient")]
@@ -247,7 +247,7 @@ namespace RecipeHub.Api.Controllers
             TriggerTranslationRefresh(recipe.Id);
             BumpRecipeCacheVersion();
 
-            return new OkObjectResult(recipe);
+            return await Attributed(recipe);
         }
 
         private bool IsCreator(string creator) =>
@@ -399,7 +399,7 @@ namespace RecipeHub.Api.Controllers
 
             var cleanedRecipes = await _recipeService.GetAll();
 
-            return new OkObjectResult(cleanedRecipes.Select(WithImageLink));
+            return Ok(await Attributed(cleanedRecipes.Select(WithImageLink)));
         }
 
         [AllowAnonymous]
@@ -410,7 +410,7 @@ namespace RecipeHub.Api.Controllers
             var cacheKey = $"recipes:get:{title?.Trim().ToLowerInvariant()}:{creator?.Trim().ToLowerInvariant()}:v{cacheVersion}";
             if (_memoryCache.TryGetValue(cacheKey, out RecipeResponse cachedRecipe))
             {
-                return await _context.Recipes.AnyAsync(r => r.Id == cachedRecipe.Id) ? Ok(cachedRecipe) : NotFound();
+                return await Attributed(cachedRecipe);
             }
 
             var recipe = await _recipeService.Get(title, creator);
@@ -426,7 +426,7 @@ namespace RecipeHub.Api.Controllers
             });
 
             _logger.LogTrace("Recipe fetched! Recipe: {@Recipe}", recipe);
-            return new OkObjectResult(recipe);
+            return await Attributed(recipe);
         }
 
         // Old links may have been shared in any UI language. Return only the
@@ -463,7 +463,7 @@ namespace RecipeHub.Api.Controllers
             }
 
             _logger.LogTrace("Recipe fetched by id! Recipe: {@Recipe}", recipe);
-            return new OkObjectResult(recipe);
+            return await Attributed(recipe);
         }
 
         [AllowAnonymous]
@@ -472,25 +472,24 @@ namespace RecipeHub.Api.Controllers
         public async Task<IActionResult> GetTranslation(Guid id, string language)
         {
             var recipe = await GetCachedRecipeByIdAsync(id.ToString());
-            if (recipe == null) return NotFound();
+            if (recipe == null || !await _context.Recipes.AnyAsync(r => r.Id == id)) return NotFound();
 
             try
             {
-                return Ok(await _recipeTranslationService.TranslateAsync(recipe, RecipeLanguages.Normalize(language)));
+                recipe = await _recipeTranslationService.TranslateAsync(recipe, RecipeLanguages.Normalize(language));
             }
             catch (Exception exception)
             {
                 _logger.LogWarning(exception, "Serving source after translation lookup failed for {RecipeId}", id);
-                return Ok(recipe);
             }
+            return await Attributed(recipe);
         }
 
         private async Task<RecipeResponse> GetCachedRecipeByIdAsync(string id)
         {
             var cacheVersion = GetRecipeCacheVersion();
             var cacheKey = $"recipes:getbyid:{id}:v{cacheVersion}";
-            if (_memoryCache.TryGetValue(cacheKey, out RecipeResponse cachedRecipe))
-                return await _context.Recipes.AnyAsync(r => r.Id == cachedRecipe.Id) ? cachedRecipe : null;
+            if (_memoryCache.TryGetValue(cacheKey, out RecipeResponse cachedRecipe)) return cachedRecipe;
 
             RecipeResponse recipe;
             if (Guid.TryParse(id, out var recipeId))
@@ -527,7 +526,7 @@ namespace RecipeHub.Api.Controllers
                     TriggerBackgroundRefresh(cacheKey, async service => (await service.GetAll(creator)).ToList());
                 }
 
-                return Ok((await PublishedOnly(cachedRecipes.Data)).Select(WithImageLink));
+                return Ok(await Attributed(cachedRecipes.Data.Select(WithImageLink)));
             }
 
             var recipes = (await _recipeService.GetAll(creator)).ToList();
@@ -543,12 +542,37 @@ namespace RecipeHub.Api.Controllers
             });
 
             _logger.LogTrace("Recipes fetched! Recipes: {@Recipes}", recipes);
-            return new OkObjectResult(recipes.Select(WithImageLink));
+            return Ok(await Attributed(recipes.Select(WithImageLink)));
         }
 
         [AllowAnonymous]
         [HttpGet("getall")]
-        public async Task<IActionResult> GetAll() => Ok((await GetAllRecipesCachedAsync()).Select(WithImageLink));
+        public async Task<IActionResult> GetAll() => Ok(await Attributed((await GetAllRecipesCachedAsync()).Select(WithImageLink)));
+
+        // Only the current recipe owner can grant a link. Do this once per result set,
+        // after localization and cache lookup, without changing shared or stored DTOs.
+        private async Task<List<RecipeResponse>> Attributed(IEnumerable<RecipeResponse> source)
+        {
+            var rows = source.ToList();
+            if (rows.Count == 0) return rows;
+            var ids = rows.Select(r => r.Id).ToArray();
+            var credits = await _context.Recipes.AsNoTracking().Where(r => ids.Contains(r.Id))
+                .Select(r => new {
+                    r.Id, Name = r.Creator.UserName,
+                    Visible = r.Creator != null && r.Creator.UserName != null &&
+                        !_context.PublicProfiles.Any(p => p.UserId == r.Creator.Id && !p.IsPublic)
+                }).ToDictionaryAsync(r => r.Id);
+            return rows.Where(r => credits.ContainsKey(r.Id)).Select(r => r with
+            {
+                Creator = credits[r.Id].Name, CreatorPublic = credits[r.Id].Visible
+            }).ToList();
+        }
+
+        private async Task<IActionResult> Attributed(RecipeResponse recipe)
+        {
+            var current = (await Attributed(new[] { recipe })).SingleOrDefault();
+            return current == null ? NotFound() : Ok(current);
+        }
 
         // Cache source DTOs without request-specific hosts or multi-megabyte data URIs.
         private RecipeResponse WithImageLink(RecipeResponse recipe)
@@ -578,7 +602,7 @@ namespace RecipeHub.Api.Controllers
             }
 
             _logger.LogTrace("Recipes fetched! Recipes: {@Recipes}", users);
-            return new OkObjectResult(users);
+            return Ok(await Attributed(users));
         }
 
         [AllowAnonymous]
@@ -601,7 +625,7 @@ namespace RecipeHub.Api.Controllers
             var visible = await PublishedOnly(cachedRecipes.Data);
             var localized = await _recipeTranslationService.GetAvailableStoredTranslationsAsync(
                 visible, RecipeLanguages.Normalize(language), includeFallbacks: true);
-            return Ok(visible.Select(recipe => WithImageLink(localized[recipe.Id] with { Portions = recipe.Portions })).ToList());
+            return Ok(await Attributed(visible.Select(recipe => WithImageLink(localized[recipe.Id] with { Portions = recipe.Portions }))));
         }
 
         [AllowAnonymous]
@@ -630,7 +654,7 @@ namespace RecipeHub.Api.Controllers
                 // A cached page also contains derived categories, tags and counts.
                 if (_memoryCache.TryGetValue(pagedCacheKey, out RecipePagedResponse cachedPage)
                     && !await _context.PrivateRecipes.AnyAsync())
-                    return Ok(cachedPage);
+                    return Ok(cachedPage with { Items = await Attributed(cachedPage.Items) });
 
                 var allRecipes = await GetAllRecipesCachedAsync();
                 var engagementByRecipe = await GetRecipeEngagementStatsAsync();
@@ -745,7 +769,7 @@ namespace RecipeHub.Api.Controllers
                 if (localized.All(r => RecipeLanguages.Normalize(r.Language) == language))
                     _memoryCache.Set(pagedCacheKey, response, CacheTtl);
 
-                return new OkObjectResult(response);
+                return Ok(response with { Items = await Attributed(pageItems) });
             }
             catch (Exception ex)
             {
@@ -794,7 +818,7 @@ namespace RecipeHub.Api.Controllers
                 .Take(limit).ToList();
 
             var localized = await LocalizeRecipesAsync(recommendations, RecipeLanguages.Normalize(language));
-            return Ok(localized.Select(recipe => CreatePagedRecipeResponse(recipe, GetEngagement(recipe.Id, engagementByRecipe))).ToList());
+            return Ok(await Attributed(localized.Select(recipe => CreatePagedRecipeResponse(recipe, GetEngagement(recipe.Id, engagementByRecipe)))));
         }
 
         [HttpPost("engagement")]

@@ -183,6 +183,8 @@ async function workspace(browser) {
   assert.equal(meal.recipe.title,'Soft eggs on rye');
   assert((await p.request.delete(api + '/foodplan/' + meal.id, { headers })).ok());
   await p.goto(site + '/account/profile');
+  await p.waitForURL(site + '/studio');
+  await p.locator('.openProfile').click();
   await p.locator('app-featured-editor input').first().waitFor();
   assert.equal(await p.locator('app-featured-editor input:checked').count(),2);
   await p.getByRole('button',{name:'Move down At my table'}).click();

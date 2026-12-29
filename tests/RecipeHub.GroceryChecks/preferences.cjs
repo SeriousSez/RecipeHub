@@ -159,7 +159,7 @@ async function navigation(m, lang) {
     await p.locator('.overview').waitFor();
     await menu(m).click();
 
-    for (const route of ['/assistant', '/studio', '/account/profile', '/account/settings', '/collections'])
+    for (const route of ['/assistant', '/studio', '/account/recipes', '/account/settings', '/collections'])
         assert.ok(
             await items(m)
                 .locator('a[href="' + route + '"]')
@@ -189,7 +189,7 @@ async function navigation(m, lang) {
     await items(m).locator('[href="/studio"]').click();
     await p.waitForURL(/\/studio/);
     await p.locator('.toolbar .back').click();
-    await p.waitForURL(/\/account\/profile/);
+    await p.waitForURL(/\/recipes$/);
     await menu(m).click();
     await items(m).locator('[href="/assistant"]').click();
     await p.locator('.overview').waitFor();

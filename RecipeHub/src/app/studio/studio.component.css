@@ -135,7 +135,13 @@ input[type=color] { padding:1px 3px; height:32px; width:42px; margin:0 }
 .pagebar {background:#f8faf8;font-size:13px}
 .pagebar select {margin:0;width:min(28vw,250px);padding:5px 8px;font-size:13px}
 .openPages,.openMedia,.openHistory,.manage {color:var(--green)}
-.manage {margin-left:auto;text-decoration:none}
+.manage {text-decoration:none}
+.profileLinks {display:flex;align-items:center;gap:12px;margin-left:auto}
+.profileLinks a {color:var(--green);text-underline-offset:.2em;font-weight:600}
+.openProfile {background:var(--faint);color:var(--green)}
+@media(max-width:1250px){.pagebar {flex-wrap:wrap;gap:6px}.manage {display:none}}
+@media(max-width:960px){.profileLinks {order:1;flex:1 0 100%;justify-content:space-between;font-size:12px}}
+@media(max-width:450px){.profileLinks {gap:4px;line-height:1.25}.profileLinks a {text-align:right;padding-block:6px}.openProfile {gap:4px}}
 .openHistory {border-left:1px solid var(--rule);border-radius:0}
 input[type=checkbox]{display:inline-block;width:auto;accent-color:var(--green);vertical-align:middle;margin:0 6px 0 0}
 .fold {border-block:1px solid var(--rule);margin:14px 0;padding:10px 0;font-size:13px;overflow-wrap:anywhere}
@@ -179,3 +185,9 @@ select:not([multiple]) {
 }
 :focus-visible,.upload:focus-within {outline:3px solid #19755b;outline-offset:2px;box-shadow:0 0 0 2px white}
 @media(forced-colors:active){select:not([multiple]){appearance:auto}}
+.recipeResult { position:relative; align-items:center; font-weight:550; }
+.recipeResult button { position:absolute; inset:0; background:transparent; z-index:1; }
+.recipeResult:has([aria-pressed=true]),.recipeResult:hover { background:var(--faint); color:var(--green); }
+.recipeResult button:hover:not(:disabled) { background:transparent; }
+.recipeResult small { opacity:1; }
+.recipeResult app-creator-credit { z-index:2; }

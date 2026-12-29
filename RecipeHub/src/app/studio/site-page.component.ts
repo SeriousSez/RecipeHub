@@ -1,3 +1,4 @@
+import { CreatorCreditComponent } from '../shared/creator-credit.component';
 import { Component, Directive, ElementRef, EventEmitter, HostListener, Input, Output, inject } from '@angular/core';
 import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
 import { FormsModule } from '@angular/forms';
@@ -22,7 +23,7 @@ export class PlainText {
 }
 
 @Component({
-  selector:'app-site-page', imports:[RouterLink,FormsModule, TranslateModule, PlainText],
+  selector:'app-site-page', imports:[CreatorCreditComponent, RouterLink,FormsModule, TranslateModule, PlainText],
   templateUrl:'./site-page.component.html', styleUrl:'./site-page.component.css'
 })
 export class SitePageComponent {

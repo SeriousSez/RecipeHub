@@ -142,7 +142,10 @@ internal static class CollectionChecks
         db.PrivateRecipes.Remove(await db.PrivateRecipes.SingleAsync());
         await db.SaveChangesAsync();
         Check(Cards(await Json(await guest.GetAsync(link))).GetArrayLength() == 4, "restoring publication restores membership");
-        Check(await Status(b.PostAsJsonAsync("/recipe/delete", new[] { gone.Id }), 200), "creator deletes source via recipe API");
+        var remaining = await Json(await b.PostAsJsonAsync("/recipe/delete", new[] { gone.Id }));
+        Check(remaining.EnumerateArray().All(r => r.GetProperty("id").GetGuid() != gone.Id)
+            && remaining.EnumerateArray().Single(r => r.GetProperty("id").GetGuid() == pasta.Id)
+                .GetProperty("creatorPublic").GetBoolean(), "deletion returns current author links on remaining recipes");
         Check(!await db.CollectionRecipes.AnyAsync(e => e.RecipeId == gone.Id) &&
             Cards(await Json(await guest.GetAsync(link))).GetArrayLength() == 3, "recipe deletion cascades links only");
         Check(await Status(b.DeleteAsync(privatePath + "?version=" + other.GetProperty("version")), 204)
@@ -184,13 +187,43 @@ internal static class CollectionChecks
             profileTheme = "Citrus", featuredRecipeIds = new[] { salad.Id, pasta.Id, pizza.Id } };
         async Task Profile(bool isPublic) => await Json(await a.PutAsJsonAsync("/account/public-profile",
             new { profile.userId, profile.bio, profile.profileTheme, profile.featuredRecipeIds, isPublic }));
+        async Task<bool> Credits(bool visible)
+        {
+            var detail = await Json(await guest.GetAsync("/recipe/getbyid/" + pasta.Id));
+            var translated = await Json(await guest.GetAsync("/recipe/getbyid/" + pasta.Id + "/translation?language=Danish"));
+            var page = await Json(await guest.GetAsync("/recipe/paged"));
+            var results = await Json(await b.GetAsync(api + "/recipes?scope=others"));
+            var selector = await Json(await guest.GetAsync("/recipe/getallwithingredients"));
+            JsonElement Pasta(JsonElement cards) => cards.EnumerateArray().Single(r => r.GetProperty("id").GetGuid() == pasta.Id);
+            return new[] { detail, translated, Pasta(page.GetProperty("items")), Pasta(results), Pasta(selector) }
+                .All(r => r.GetProperty("creator").GetString() == "anna" && r.GetProperty("creatorPublic").GetBoolean() == visible);
+        }
+        Check(await Credits(true), "default public attribution before profile setup");
         await Profile(false);
+        var saved = await Json(await a.PutAsJsonAsync("/account/public-profile", new {
+            profile.userId, profile.bio, profile.profileTheme, firstName = "Annie", isPublic = true,
+            preserveVisibility = true, preserveFeaturedRecipes = true
+        }));
+        Check(!saved.GetProperty("isPublic").GetBoolean() && saved.GetProperty("featuredRecipes").GetArrayLength() == 3,
+            "a stale Studio form preserves current visibility and featured recipes");
+        var settings = await Json(await a.PostAsJsonAsync("/account/update", new {
+            oldUsername = anna.UserName, username = anna.UserName, email = anna.Email,
+            firstName = anna.Firstname, lastName = anna.Lastname, preserveProfileName = true
+        }));
+        Check(settings.GetProperty("firstName").GetString() == "Annie", "account settings cannot overwrite a newer Studio name");
+        await Json(await a.PutAsJsonAsync("/account/public-profile", new {
+            profile.userId, profile.bio, profile.profileTheme, firstName = anna.Firstname,
+            preserveVisibility = true, preserveFeaturedRecipes = true
+        }));
+        Check(await Credits(false), "hot detail, translation, catalogue, picker and foreign collection results lose private links");
         Check(await Status(guest.GetAsync("/account/public/anna"), 404) && await Status(guest.GetAsync(list), 404)
             && await Status(guest.GetAsync(list + "/garden-bowl"), 404)
             && await Status(guest.GetAsync(list + "/garden-bowl/cover"), 404)
             && await Status(guest.GetAsync("/sites/head?username=anna&collections=true&slug=garden-bowl"),404)
             && await Status(a.GetAsync("/account/public-profile"), 200), "hidden profile suppresses directory, direct links, metadata and covers");
         await Profile(true);
+        Check(await Credits(true) && Cards(await Json(await guest.GetAsync(link)))[1].GetProperty("creatorPublic").GetBoolean(),
+            "public and cross-owner links restored on next read");
         Check(await Status(a.PutAsJsonAsync(api + "/featured", new[] { secondId, id }), 204) &&
             (await Json(await guest.GetAsync(list)))[0].GetProperty("id").GetGuid() == secondId &&
             await Status(a.PutAsJsonAsync(api + "/featured", new[] { id, secondId }), 204) &&

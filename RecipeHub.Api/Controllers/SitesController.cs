@@ -62,6 +62,17 @@ public sealed partial class SitesController(RecipeHubContext db, SiteReader read
     [HttpPost("publish"), EnableRateLimiting("WebsiteHistory")]
     public Task<IActionResult> Publish(StudioEdit input) => Store(input, true);
 
+    [HttpPost("unpublish"), EnableRateLimiting("WebsiteHistory")]
+    public Task<IActionResult> Unpublish([FromQuery] Guid version) => Write(async () =>
+    {
+        var site = await Mine.SingleOrDefaultAsync();
+        if (site?.Published == null) return NotFound();
+        if (site.Version != version) return Conflict(new { code = "stale" });
+        site.Unpublish();
+        site.Version = Guid.NewGuid();
+        return RevisionResult(site, SiteDocument.Read(site.Draft));
+    });
+
     [HttpPost("restore/{revision}"), EnableRateLimiting("WebsiteHistory")]
     public Task<IActionResult> Restore(string revision, [FromQuery] Guid version) =>
         Store(new StudioEdit(version, null), false, revision);
@@ -93,8 +104,12 @@ public sealed partial class SitesController(RecipeHubContext db, SiteReader read
         site.Version = Guid.NewGuid();
         site.Draft = document.Write();
         if (publish) site.Publish(document);
-        return Ok(new { history = site.History(), site.Version, site.PublishedVersion, site.PreviousVersion, document, published = site.Published != null, previous = site.Previous != null });
+        return RevisionResult(site, document);
     });
+
+    private OkObjectResult RevisionResult(ProfileSite site, SiteDocument document) =>
+        Ok(new { history = site.History(), site.Version, site.PublishedVersion, site.PreviousVersion, document,
+            published = site.Published != null, previous = site.Previous != null });
 
     [HttpPost("photos"), RequestSizeLimit(4_300_000), EnableRateLimiting("WebsiteImage")]
     public Task<IActionResult> Upload(StudioImage input)

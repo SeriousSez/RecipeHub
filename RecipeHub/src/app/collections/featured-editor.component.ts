@@ -1,4 +1,4 @@
-import { Component, OnInit, inject } from '@angular/core';
+import { Component, EventEmitter, OnInit, Output, inject } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { TranslateModule } from '@ngx-translate/core';
 import { CollectionService, CollectionSummary } from './collection.service';
@@ -34,7 +34,7 @@ import { CollectionService, CollectionSummary } from './collection.service';
     </fieldset>
   `,
   styles: [`
-    :host { display:block; margin-top:2rem; padding-top:1.5rem; border-top:1px solid #8795a744; }
+    :host { display:block; margin-top:1rem; padding-top:1rem; border-top:1px solid #8795a744; }
     fieldset { border:none; margin:0; padding:0; min-width:0; }
     h2 { font-size:1.3rem; color:inherit; }
     button { background:var(--recipehub-page-bg,#fff); color:inherit; border:1px solid #8795a788; border-radius:.6rem; padding:.55rem .8rem; cursor:pointer; }
@@ -47,6 +47,7 @@ import { CollectionService, CollectionSummary } from './collection.service';
   `]
 })
 export class FeaturedEditorComponent implements OnInit {
+  @Output() saved = new EventEmitter<void>();
   private api = inject(CollectionService);
   books: CollectionSummary[] = [];
   ordered: CollectionSummary[] = [];
@@ -78,7 +79,7 @@ export class FeaturedEditorComponent implements OnInit {
   save() {
     this.busy = true;
     this.api.feature(this.ordered.map(book => book.id)).subscribe({
-      next: () => { this.message = 'books.saved'; this.busy = false; },
+      next: () => { this.message = 'books.saved'; this.busy = false; this.saved.emit(); },
       error: () => { this.message = 'books.failed'; this.busy = false; }
     });
   }

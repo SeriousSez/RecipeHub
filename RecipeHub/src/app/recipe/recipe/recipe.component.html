@@ -99,7 +99,7 @@
         <div class="recipe-detail-meta">
             <span class="recipe-detail-author">
                 <span>{{ 'recipe.byAuthor' | translate }} </span>
-                <a [routerLink]="['/recipes']" [queryParams]="{ creator: recipe.creator }">{{recipe.creator}}</a>
+                <app-creator-credit [recipe]="recipe" />
             </span>
             <span class="recipe-detail-date">{{displayDateOnly(recipe.created)}}</span>
         </div>
@@ -334,7 +334,7 @@
                                 <div class="recipe-edit-meta">
                                     <span class="post-meta-author">
                                         <span>{{ 'recipe.byAuthor' | translate }} </span>
-                                        <a class="tw-text-strong hover_tw-no-underline" [routerLink]="['/recipes']" [queryParams]="{ creator: recipe.creator }">{{recipe.creator}}</a>
+                                        <app-creator-credit [recipe]="recipe" />
                                     </span>
                                     <time class="post-meta-date"> - <i>{{displayDateOnly(recipe.created)}}</i></time>
                                 </div>

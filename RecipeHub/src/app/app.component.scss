@@ -950,3 +950,9 @@ hr {
 .app-shell:has(app-public-profile app-site-page, app-studio) {
   > app-header, > app-footer, > app-guide { display: none; }
 }
+
+// Stretch the title link over the card. Creator credits and save controls are siblings.
+a.recipe-destination { color:inherit; text-decoration:none; }
+a.recipe-destination[href]::after { content:''; position:absolute; inset:0; }
+a.recipe-destination:hover { text-decoration:underline; text-underline-offset:.16em; }
+a.recipe-destination:focus-visible::after { outline:3px solid currentColor; outline-offset:-4px; border-radius:inherit; }

@@ -62,7 +62,7 @@ const site = 'http://localhost:4200', api = 'http://localhost:55843';
         assert.equal(await item.count(),1);
         await page.screenshot({path:out+'resumed.png'});
         console.log('PASS fresh same-owner login resumes original operation once');
-        for (const [url,selector] of [['account/settings','app-settings'],['account/profile','app-profile'],['recipes/create','app-create']]) {
+        for (const [url,selector] of [['account/settings','app-settings'],['account/profile','app-studio'],['recipes/create','app-create']]) {
             await page.goto(site+'/'+url);
             await page.locator(selector).waitFor({state:'attached'});
         }

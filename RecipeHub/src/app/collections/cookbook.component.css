@@ -21,9 +21,8 @@ small,input { display:block; margin-top:.85rem; width:100%; }
 h2 { font-size:1.8rem; margin:0; }
 .recipes { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:2.25rem 1.5rem; }
 article { position:relative; }
-.dish { display:block; text-decoration:none; }
+.dish { display:block; position:relative; }
 .dish app-recipe-image { height:auto; aspect-ratio:1.38; border-radius:.9rem; overflow:hidden; }
-.dish:hover h3 { text-decoration:underline; text-underline-offset:.2rem; }
 .dish span { color:var(--quiet); font-size:.93rem; }
 h3 { font-size:clamp(1.4rem,2.2vw,1.85rem); line-height:1.16; margin:1rem 0 .45rem; letter-spacing:-.03em; }
 app-save-collection { position:absolute; right:.7rem; top:.7rem; }

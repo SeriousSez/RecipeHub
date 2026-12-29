@@ -5,6 +5,7 @@ export interface Recipe {
     id: string;
     title: string;
     creator: string;
+    creatorPublic?: boolean;
     description: string;
     instructions: string;
     language?: string;

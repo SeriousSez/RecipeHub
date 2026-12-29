@@ -31,13 +31,13 @@
     <div class="recipes" [class.rows]="list">
       @for (recipe of detail.blocks[0].recipes; track recipe.id) {
         <article>
-          <a class="dish" [routerLink]="['/recipe', utility.toRecipeKey(recipe.id, recipe.title)]">
+          <div class="dish">
             <app-recipe-image [src]="recipe.hasPhoto ? api.photo(recipe.id) : ''" [alt]="recipe.title" />
             <div>
-              <h3>{{ recipe.title }}</h3>
-              <span>{{ 'books.recipeBy' | translate }} &#64;{{ recipe.creator }}</span>
+              <h3><a class="recipe-destination" [routerLink]="['/recipe', utility.toRecipeKey(recipe.id, recipe.title)]">{{ recipe.title }}</a></h3>
+              <span>{{ 'books.recipeBy' | translate }} <app-creator-credit [recipe]="recipe" [handle]="true" /></span>
             </div>
-          </a>
+          </div>
           <app-save-collection [recipeId]="recipe.id" [title]="recipe.title" />
         </article>
       } @empty { <p role="status">{{ 'books.empty' | translate }}</p> }

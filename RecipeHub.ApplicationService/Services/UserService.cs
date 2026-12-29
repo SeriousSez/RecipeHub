@@ -82,8 +82,11 @@ namespace RecipeHub.ApplicationService.Services
 
             // Changing the login email requires separate verification. Roles are admin-only.
             user.UserName = model.Username;
-            user.Firstname = model.FirstName;
-            user.Lastname = model.LastName;
+            if (!model.PreserveProfileName)
+            {
+                user.Firstname = model.FirstName;
+                user.Lastname = model.LastName;
+            }
             var result = await _userManager.UpdateAsync(user);
             if (!result.Succeeded) return null;
             var response = DtoMapping.Response(user);
@@ -122,16 +125,22 @@ namespace RecipeHub.ApplicationService.Services
             if (profile.Bio.Length > 500)
                 profile.Bio = profile.Bio[..500];
 
-            profile.IsPublic = model.IsPublic;
+            if (model.FirstName != null) user.Firstname = model.FirstName.Trim();
+            if (model.LastName != null) user.Lastname = model.LastName.Trim();
+            if (!model.PreserveVisibility) profile.IsPublic = model.IsPublic;
             profile.ProfileTheme = new[] { "Garden", "Midnight", "Citrus" }.Contains(model.ProfileTheme) ? model.ProfileTheme : "Garden";
 
-            var ownedRecipes = (await _recipeRepository.GetAllByCreatorId(user.Id)).Select(recipe => recipe.Id).ToHashSet();
-            var featuredIds = (model.FeaturedRecipeIds ?? new List<Guid>())
-                .Where(ownedRecipes.Contains)
-                .Distinct()
-                .Take(3)
-                .ToList();
-            profile.FeaturedRecipeIds = JsonSerializer.Serialize(featuredIds);
+            // A withdrawn selection is absent from the public projection. Keep it on unrelated edits.
+            if (!model.PreserveFeaturedRecipes)
+            {
+                var ownedRecipes = (await _recipeRepository.GetAllByCreatorId(user.Id)).Select(recipe => recipe.Id).ToHashSet();
+                var featuredIds = (model.FeaturedRecipeIds ?? new List<Guid>())
+                    .Where(ownedRecipes.Contains)
+                    .Distinct()
+                    .Take(3)
+                    .ToList();
+                profile.FeaturedRecipeIds = JsonSerializer.Serialize(featuredIds);
+            }
 
             await _publicProfileRepository.Update(profile);
             return await BuildPublicProfileResponse(user, profile);
@@ -173,6 +182,7 @@ namespace RecipeHub.ApplicationService.Services
                     {
                         var response = DtoMapping.Response(recipesById[id]);
                         response.Creator = user.UserName;
+                        response.CreatorPublic = profile.IsPublic;
                         return response;
                     })
                     .ToList()

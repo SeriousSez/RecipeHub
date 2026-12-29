@@ -700,11 +700,9 @@
     font-weight: 700;
 }
 
-.recipe-detail-author a {
-    color: #111827;
-    font-weight: 700;
-    text-decoration: none;
-}
+.recipe-detail-author { min-width:0; overflow-wrap:anywhere; }
+.recipe-detail-author app-creator-credit { color: #155e54; }
+:host-context([data-theme=dark]) .recipe-detail-author app-creator-credit { color: #99f6e4; }
 
 .recipe-detail-date {
     color: #64748b;

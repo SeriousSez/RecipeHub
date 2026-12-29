@@ -54,6 +54,47 @@ public class RecipeImageTests
         Assert.Empty(db.ChangeTracker.Entries());
     }
 
+    [Fact]
+    public async Task CachedRecipeUsesCurrentOwnerEvenWhenAHandleIsReassignedOrUnavailable()
+    {
+        var builder = WebApplication.CreateBuilder();
+        builder.Configuration.Sources.Clear();
+        TestJwt.Configure(builder.Configuration);
+        new Startup(builder.Configuration).ConfigureServices(builder.Services);
+        var options = new DbContextOptionsBuilder<RecipeHubContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options;
+        builder.Services.AddScoped(_ => new RecipeHubContext(options));
+        await using var app = builder.Build();
+        using var scope = app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<RecipeHubContext>();
+        var controller = ActivatorUtilities.CreateInstance<RecipeController>(scope.ServiceProvider);
+        controller.ControllerContext.HttpContext = new DefaultHttpContext();
+        var owner = new Domain.Entities.User { UserName = "sam" };
+        var recipe = new Recipe { Creator = owner, Title = "Soup" };
+        db.Recipes.Add(recipe);
+        await db.SaveChangesAsync();
+
+        async Task<Domain.Responses.RecipeResponse> Read()
+        {
+            var result = Assert.IsType<OkObjectResult>(await controller.GetById(recipe.Id.ToString()));
+            return Assert.IsType<Domain.Responses.RecipeResponse>(result.Value);
+        }
+
+        Assert.True((await Read()).CreatorPublic);
+        owner.UserName = "alex";
+        db.Users.Add(new Domain.Entities.User { UserName = "sam" });
+        db.PublicProfiles.Add(new Domain.Entities.PublicProfile { UserId = owner.Id, IsPublic = false });
+        await db.SaveChangesAsync();
+        var hidden = await Read();
+        Assert.Equal("alex", hidden.Creator);
+        Assert.False(hidden.CreatorPublic);
+        recipe.Creator = null;
+        await db.SaveChangesAsync();
+        var gone = await Read();
+        Assert.Null(gone.Creator);
+        Assert.False(gone.CreatorPublic);
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData(" ")]

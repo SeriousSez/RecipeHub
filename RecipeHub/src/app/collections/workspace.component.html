@@ -6,7 +6,7 @@
     </div>
     @if (!draft) {
       <div class="bar">
-        <a routerLink="/account/profile">{{ 'books.feature' | translate }}</a>
+        <a routerLink="/studio" fragment="profile">{{ 'books.feature' | translate }}</a>
         <button class="primary" type="button" [disabled]="busy" (click)="create()">+ {{ 'books.create' | translate }}</button>
       </div>
     } @else {
@@ -61,7 +61,7 @@
                   <li draggable="true" (dragstart)="dragged = i" (dragend)="dragged = -1"
                       (dragover)="$event.preventDefault()" (drop)="$event.preventDefault(); move(dragged, i)">
                     <span aria-hidden="true">⠿</span>
-                    <div class="name">{{ i + 1 }}. {{ item.title }} <small>&#64;{{ item.creator }}</small></div>
+                    <div class="name">{{ i + 1 }}. {{ item.title }} <small><app-creator-credit [recipe]="item" [handle]="true" [newTab]="true" /></small></div>
                     <button type="button" [disabled]="$first" [attr.aria-label]="('books.up' | translate) + ' ' + item.title" (click)="move(i,i-1)">↑</button>
                     <button type="button" [disabled]="$last" [attr.aria-label]="('books.down' | translate) + ' ' + item.title" (click)="move(i,i+1)">↓</button>
                     <button type="button" [attr.aria-label]="('books.remove' | translate) + ' ' + item.title" (click)="ordered.splice(i,1)">×</button>
@@ -85,7 +85,7 @@
                   <label class="match">
                     <input type="checkbox" [checked]="selected.has(item.id) || contains(item.id)" [disabled]="contains(item.id)" (change)="toggle(item)">
                     <app-recipe-image [src]="item.hasPhoto ? api.photo(item.id) : ''" [alt]="item.title" />
-                    <span>{{ item.title }}<small>&#64;{{ item.creator }}</small></span>
+                    <span>{{ item.title }}<small><app-creator-credit [recipe]="item" [handle]="true" [newTab]="true" /></small></span>
                   </label>
                 }
                 @if (finding) { <p role="status">{{ 'recipe.loading' | translate }}</p> }

@@ -36,6 +36,7 @@ export class PublicProfileComponent implements OnInit {
         this.destroyRef.onDestroy(() => this.resetMetadata());
         combineLatest([this.route.paramMap, this.language.onLangChange.pipe(startWith(null))])
             .pipe(switchMap(([params]) => {
+                if (!this.route.snapshot.fragment) window.scrollTo(0, 0);
                 this.resetMetadata();
                 this.error = '';
                 this.profile = this.website = undefined;

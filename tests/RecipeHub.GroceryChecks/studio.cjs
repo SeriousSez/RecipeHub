@@ -88,7 +88,7 @@ async function capture(browser,demo) {
       await p.locator('.sharing').click();
       await p.getByText('Link copied').waitFor();
       assert.equal(await p.evaluate(()=>window.copied),site+'/@anna');
-      assert.match(await p.locator('a.tile').first().getAttribute('href'),/^\/recipe\//);
+      assert.match(await p.locator('.tile .recipe-destination').first().getAttribute('href'),/^\/recipe\//);
       assert.match(await p.locator('[data-kind=books] .tile').first().getAttribute('href'),/^\/@anna\/collections\//);
       log('anonymous metadata, share fallback and original links');
     }

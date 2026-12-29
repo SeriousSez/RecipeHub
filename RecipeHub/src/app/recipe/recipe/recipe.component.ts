@@ -359,6 +359,8 @@ export class RecipeComponent implements OnInit {
   }
 
   ngOnInit(): void {
+    // Opening a card far down the catalogue should reveal the title and byline.
+    if (!this.activatedRoute.snapshot.fragment) window.scrollTo(0, 0);
     this.loadPantryIngredients();
     this.status = this.userService.isAuthenticated();
     this.getRecipe();

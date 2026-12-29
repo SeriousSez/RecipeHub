@@ -1,0 +1,68 @@
+<dialog #panel aria-labelledby="profile-title" (cancel)="$event.preventDefault(); close()" (close)="closed.emit()">
+  <header>
+    <h2 id="profile-title">{{ 'profile.manage' | translate }}</h2>
+    <button type="button" class="done" [disabled]="saving" (click)="close()">{{ 'studio.done' | translate }} ✓</button>
+  </header>
+  <div class="content">
+    <section class="address">
+      <strong>{{ (meta.visible ? (meta.published ? 'profile.websiteLive' : 'profile.fallbackLive') : 'profile.hidden') | translate }}</strong>
+      <div class="url">{{ address }}</div>
+      <div class="actions">
+        @if (meta.visible) {
+          <a target="_blank" rel="noopener" [href]="address">{{ 'profile.viewPublic' | translate }} ↗</a>
+          <button type="button" class="share" (click)="share()">{{ (copied ? 'books.copied' : 'studio.share') | translate }}</button>
+        }
+        @if (meta.published) {
+          <button type="button" class="unpublish" [disabled]="locked || saving || changed" (click)="unpublish.emit()">{{ 'profile.unpublish' | translate }}</button>
+        }
+      </div>
+      @if (manual) { <input readonly [value]="address" (focus)="$event.target.select()" [attr.aria-label]="'studio.share' | translate"> }
+      <small>{{ 'profile.addressHint' | translate }} <a routerLink="/account/settings">{{ 'nav.settings' | translate }}</a></small>
+    </section>
+    @if (profile; as p) {
+      <form (ngSubmit)="save()" (input)="changed=true; message=''" (change)="changed=true; message=''">
+        <fieldset [disabled]="saving">
+          <label class="visible">
+            <input type="checkbox" name="isPublic" [(ngModel)]="p.isPublic">
+            {{ 'profile.publicVisibility' | translate }}
+          </label>
+          <p>{{ 'profile.visibilityHint' | translate }}</p>
+          <a routerLink="/visibility">{{ 'studio.visibility' | translate }} →</a>
+          <h3>{{ 'profile.fallback' | translate }}</h3>
+          <p>{{ 'profile.fallbackHint' | translate }}</p>
+          <div class="names">
+            <label>{{ 'account.firstNameLabel' | translate }}<input name="firstName" maxlength="256" [(ngModel)]="p.user.firstName"></label>
+            <label>{{ 'account.lastNameLabel' | translate }}<input name="lastName" maxlength="256" [(ngModel)]="p.user.lastName"></label>
+          </div>
+          <label>{{ 'profile.bioLabel' | translate }}
+            <textarea name="bio" rows="3" maxlength="500" [(ngModel)]="p.bio" [placeholder]="'profile.bioPlaceholder' | translate"></textarea>
+          </label>
+          <label>{{ 'profile.themeLabel' | translate }}
+            <select name="theme" [(ngModel)]="p.profileTheme">
+              @for (theme of ['Garden','Midnight','Citrus']; track theme) {
+                <option [value]="theme">{{ 'profile.theme'+theme | translate }}</option>
+              }
+            </select>
+          </label>
+          <h3>{{ 'profile.featuredLabel' | translate }} · {{selected.length}}/3</h3>
+          <p>{{ 'profile.featuredHint' | translate }}</p>
+          @if (recipes) {
+            <div class="picks">
+              @for (r of recipes; track r.id) {
+                <label><input type="checkbox" [checked]="selected.includes(r.id)" [disabled]="selected.length>=3 && !selected.includes(r.id)"
+                  (change)="toggle(r.id)">{{ r.title }}</label>
+              } @empty { <p>{{ 'profile.noRecipes' | translate }}</p> }
+            </div>
+          }
+        </fieldset>
+        <div class="saveRow">
+          <button type="submit" [disabled]="saving">{{ (saving ? 'studio.saving' : 'profile.savePublicProfile') | translate }}</button>
+          @if (message) { <span role="status">{{ message | translate }}</span> }
+          @if (error) { <span role="alert">{{ error | translate }}</span> }
+        </div>
+      </form>
+    } @else if (error) { <p role="alert">{{ error | translate }}</p> }
+    @else { <p role="status">{{ 'studio.loading' | translate }}</p> }
+    <app-featured-editor (saved)="saved.emit(meta.visible)" />
+  </div>
+</dialog>

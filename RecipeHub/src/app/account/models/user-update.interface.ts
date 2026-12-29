@@ -3,6 +3,7 @@ export interface UserUpdate{
     userName: string;
     oldEmail: string;
     email: string;
+    preserveProfileName?: boolean;
     firstName: string;
     lastName: string;
     role: string;

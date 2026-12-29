@@ -8,7 +8,8 @@ import { Asset, Media, Draft, Rendered, Revision, Site } from './site';
 export class SiteService {
   private http = inject(HttpClient);
   private language = inject(LanguageService);
-  private base = inject(ConfigService).getApiURI() + '/sites';
+  private root = inject(ConfigService).getApiURI();
+  private base = this.root + '/sites';
   private get params() { return { language: this.language.getCurrentRecipeLanguage() }; }
   url(name: string) { return this.base + '/public/' + encodeURIComponent(name); }
   publicSite(name: string, slug = '') { return this.http.get<Rendered | null>(this.url(name), { params: {...this.params, slug} }); }
@@ -17,6 +18,12 @@ export class SiteService {
   store(document: Site, version: string, publish: boolean) {
     return publish ? this.http.post<Revision>(this.base + '/publish', { document, version })
       : this.http.put<Revision>(this.base + '/draft', { document, version });
+  }
+  profileRecipes() {
+    return this.http.get<{id:string; title:string; isPublic:boolean}[]>(this.root + '/recipe/visibility');
+  }
+  unpublish(version:string) {
+    return this.http.post<Revision>(this.base + '/unpublish', {}, { params:{version} });
   }
   restore(version: string, revision: string) {
     return this.http.post<Revision>(this.base + '/restore/' + revision, {}, { params: { version } });

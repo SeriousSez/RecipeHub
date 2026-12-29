@@ -1,5 +1,5 @@
 <header class="toolbar">
-  <a routerLink="/account/profile" class="back" [attr.aria-label]="'studio.back' | translate">←</a>
+  <a routerLink="/recipes" class="back" [attr.aria-label]="'studio.back' | translate">←</a>
   <strong>{{ 'studio.name' | translate }}</strong>
   @if (meta) {
     <div class="history" [attr.inert]="edition||recoverable?'':null">
@@ -16,7 +16,7 @@
       <button class="publish" [disabled]="saving||conflict" (click)="save(false,editionId)">{{'studio.restoreDraft'|translate}}</button>
     } @else {
     <button class="save" [disabled]="saving || uploading || conflict || !!recoverable" (click)="save()">{{ 'studio.save' | translate }}</button>
-    <button class="publish" [disabled]="saving || uploading || conflict" (click)="save(true)">{{ 'studio.publish' | translate }} ↗</button>
+    <button class="publish" [disabled]="saving || uploading || conflict || !!recoverable" (click)="save(true)">{{ 'studio.publish' | translate }} ↗</button>
     }
   }
 </header>
@@ -43,16 +43,28 @@
     @for(p of showing.pages;track p.id){ <option [value]="p.id">{{p.title}}</option> }
   </select></div>
 }
-@if (!meta.visible) { <a routerLink="/account/profile" class="warning">{{ 'studio.hiddenProfile' | translate }}</a> }
+@if (profileOpen) {
+  <app-profile-settings [meta]="meta" [locked]="saving || uploading || dirty || conflict || !!recoverable"
+    (saved)="profileSaved($event)" (closed)="profileOpen=false" (unpublish)="unpublish()" />
+}
 @if (!preview) {
   <div class="pagebar" [attr.inert]="recoverable?'':null">
     <button class="openPages" (click)="pagesDialog.showModal()">{{'studio.pagesNav'|translate}} ↗</button>
     <select [attr.aria-label]="'studio.page'|translate" [ngModel]="current.id" (ngModelChange)="choose($event)">
       @for(p of site.pages;track p.id){ <option [value]="p.id">{{p.title}} {{p.id===site.homeId?'⌂':p.published?'':'· '+('studio.private'|translate)}}</option> }
     </select>
+    <div class="profileLinks">
+      <button class="openProfile" (click)="profileOpen=true">
+        <i class="fas" [class.fa-globe]="meta.visible" [class.fa-lock]="!meta.visible" aria-hidden="true"></i>
+        {{ 'profile.manage' | translate }} · {{ (meta.visible ? (meta.published ? 'studio.live' : 'profile.public') : 'profile.hidden') | translate }}
+      </button>
+      @if (meta.visible) {
+        <a target="_blank" rel="noopener" [routerLink]="['/@'+meta.owner]">{{ 'profile.viewPublic' | translate }} ↗</a>
+      }
+    </div>
     <a class="manage" routerLink="/visibility">{{'studio.visibility'|translate}}</a>
     <button class="openMedia" (click)="openMedia(mediaDialog)">{{'studio.media'|translate}}</button>
-    @if(meta.published){ <button class="openHistory" (click)="revisions.showModal()">{{'studio.history'|translate}}</button> }
+    @if (meta.history.length){ <button class="openHistory" (click)="revisions.showModal()">{{'studio.history'|translate}}</button> }
   </div>
   <nav class="tabs">
     @for (key of ['sections','properties','design','templates']; track key) {
@@ -112,12 +124,11 @@
             <button (click)="carousel($any(type))" [attr.data-add]="type+'Carousel'"><i class="fas fa-chevron-circle-right" aria-hidden="true"></i>{{'studio.'+type+'Carousel'|translate}}</button>
           }
         </div>
-        @if (meta.published) {
+        @if (meta.history.length) {
           <button class="compactHistory" (click)="revisions.showModal()">{{'studio.history'|translate}} →</button>
           <h3>{{ 'studio.history' | translate }}</h3>
-          <button class="restore" [disabled]="saving || uploading || conflict" (click)="save(false,'published')">{{ 'studio.restore' | translate }}</button>
+          @if (meta.published) { <button class="restore" [disabled]="saving || uploading || conflict" (click)="save(false,'published')">{{ 'studio.restore' | translate }}</button> }
           @if (meta.previous) { <button class="restore" [disabled]="saving || uploading || conflict" (click)="save(false,'previous')">{{ 'studio.previous' | translate }}</button> }
-          @if (meta.visible) { <a class="restore" target="_blank" rel="noopener" [routerLink]="['/@'+meta.owner]">{{ 'studio.visit' | translate }} ↗</a> }
         }
       }
     </aside>
@@ -304,7 +315,9 @@
           <h3>{{ (key==='bookIds'?'studio.pickBook':'studio.pick') | translate }}</h3>
           @for (id of b[key]; track id; let i=$index) {
             <div class="ordered">
-              <span>{{titleFor(id)}}</span>
+              @if (credits.get(id); as r) {
+                <span>{{ r.title }} · <app-creator-credit [recipe]="r" [handle]="true" [newTab]="true" /></span>
+              } @else { <span>{{titleFor(id)}}</span> }
               @if (b[key]!.length>1) {
                 <button [disabled]="$first" [attr.aria-label]="'books.up' | translate" (click)="order(key,i,i-1)">↑</button>
                 <button [disabled]="$last" [attr.aria-label]="'books.down' | translate" (click)="order(key,i,i+1)">↓</button>
@@ -326,10 +339,11 @@
             </label>
             <label>{{ 'books.search' | translate }}<input type="search" maxlength="100" [(ngModel)]="search" (ngModelChange)="find()"></label>
             @for (r of results; track r.id) {
-              <button class="result" (click)="toggle(key,r.id,b.kind==='featured')" [attr.aria-pressed]="!!b.recipeIds?.includes(r.id)">
+              <div class="result recipeResult">
+                <button (click)="toggle(key,r.id,b.kind==='featured')" [attr.aria-label]="r.title" [attr.aria-pressed]="!!b.recipeIds?.includes(r.id)"></button>
                 @if (r.hasPhoto) { <img [src]="library.photo(r.id)" alt="" loading="lazy"> }
-                <span>{{ r.title }}<small>&#64;{{r.creator}}</small></span>{{ b.recipeIds?.includes(r.id)?'✓':'+' }}
-              </button>
+                <span>{{ r.title }}<small><app-creator-credit [recipe]="r" [handle]="true" [newTab]="true" /></small></span>{{ b.recipeIds?.includes(r.id)?'✓':'+' }}
+              </div>
             } @empty { @if (!finding) { <p>{{ 'books.none' | translate }}</p> } }
             @if (more && !finding) { <button (click)="find(true)">{{ 'books.more' | translate }}</button> }
           }
@@ -347,7 +361,7 @@
   <div class="dialogHead"><strong id="revision-title">{{'studio.history'|translate}}</strong><button (click)="revisions.close()">{{'studio.done'|translate}}</button></div>
   <div class="editions">
     @for(r of meta.history;track r.id){
-      <div class="ordered"><span>{{r.utc?(r.utc|date:'medium'):('studio.older'|translate)}} {{$first?' · '+('studio.live'|translate):''}}</span>
+      <div class="ordered"><span>{{r.utc?(r.utc|date:'medium'):('studio.older'|translate)}} {{$first && meta.published?' · '+('studio.live'|translate):''}}</span>
         <button [disabled]="dirty||saving||conflict" (click)="review(r);revisions.close()">{{'studio.preview'|translate}} →</button>
       </div>
     }

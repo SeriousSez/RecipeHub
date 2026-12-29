@@ -2,7 +2,7 @@ using System.Collections.Generic;
 
 namespace RecipeHub.Domain.Responses
 {
-    public class RecipePagedResponse
+    public record RecipePagedResponse
     {
         public List<RecipeResponse> Items { get; set; } = new List<RecipeResponse>();
         public int TotalCount { get; set; }

@@ -1007,7 +1007,7 @@ export class OverviewComponent implements OnInit {
           comparison = this.getSortCollator().compare(a.title, b.title);
           break;
         case 'creator':
-          comparison = this.getSortCollator().compare(a.creator, b.creator);
+          comparison = this.getSortCollator().compare(a.creator ?? '', b.creator ?? '');
           break;
         case 'time':
           comparison = this.getTotalRecipeMinutes(a) - this.getTotalRecipeMinutes(b);

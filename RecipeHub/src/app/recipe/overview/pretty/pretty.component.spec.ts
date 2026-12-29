@@ -20,6 +20,23 @@ describe('PrettyComponent', () => {
     expect(component).toBeTruthy();
   });
 
+  it('keeps creator and recipe links separate, and removes stale links on a visibility change', () => {
+    const render = (creator: string, creatorPublic?: boolean) => {
+      fixture.componentRef.setInput('recipes', [{ id:'abc', title:'Soup', creator, creatorPublic } as Recipe]);
+      fixture.detectChanges();
+      return fixture.nativeElement.querySelector('app-creator-credit') as HTMLElement;
+    };
+    const credit = render('alex', true);
+    expect(credit.querySelector('a')?.getAttribute('href')).toBe('/@alex');
+    expect(credit.closest('a,button')).toBeNull();
+    expect(fixture.nativeElement.querySelector('.recipe-card-link').getAttribute('href')).toContain('/recipe/');
+    expect(render('alex',false).querySelector('a')).toBeNull();
+    expect(credit.textContent?.trim()).toBe('alex');
+    expect(render('alex').querySelector('a')).toBeNull();
+    expect(render('',true).textContent?.trim()).toBe('Unknown cook');
+    expect(credit.querySelector('a')).toBeNull();
+  });
+
   describe('card photos', () => {
     const url = location.origin + '/assets/images/food.png?v=7';
     const photo = () => fixture.nativeElement.querySelector('.recipe-hero img') as HTMLImageElement | null;

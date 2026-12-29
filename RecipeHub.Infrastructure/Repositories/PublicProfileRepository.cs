@@ -26,7 +26,8 @@ namespace RecipeHub.Infrastructure.Repositories
 
         public async Task Update(PublicProfile profile)
         {
-            _context.Set<PublicProfile>().Update(profile);
+            // Tracked profiles only write changed fields (especially visibility).
+            if (_context.Entry(profile).State == EntityState.Detached) _context.Set<PublicProfile>().Update(profile);
             await _context.SaveChangesAsync();
         }
     }

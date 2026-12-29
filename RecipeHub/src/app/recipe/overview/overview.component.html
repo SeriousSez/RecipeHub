@@ -314,6 +314,9 @@
               </th>
               <td class="cursor-pointer" (click)="openRecipe(recipe)">
                 {{recipe.title}} <app-save-collection [recipeId]="recipe.id" [title]="recipe.title" />
+                <div class="mobile-credit" (click)="$event.stopPropagation()">
+                  {{ 'recipe.byAuthor' | translate }} <app-creator-credit [recipe]="recipe" />
+                </div>
                 <div class="recipe-list-nutrition" *ngIf="getNutritionHighlights(recipe).length > 0">
                   <span *ngFor="let highlight of getNutritionHighlights(recipe)">
                     <strong *ngIf="highlight.value != null">{{ highlight.value | number:'1.0-2':locale }} {{ highlight.unit }}</strong>
@@ -322,8 +325,8 @@
                   </span>
                 </div>
               </td>
-              <td class="cursor-pointer creator" (click)="openRecipe(recipe)">
-                {{recipe.creator}}
+              <td class="creator">
+                <app-creator-credit [recipe]="recipe" />
               </td>
               <td class="cursor-pointer" (click)="openRecipe(recipe)">
                 {{displayDateOnly(recipe.created)}}

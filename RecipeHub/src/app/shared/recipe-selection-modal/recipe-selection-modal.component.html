@@ -41,11 +41,12 @@
         <p role="status" class="source">{{ 'recipe.loading' | translate }}</p>
     } @else if (!loading || recipes.length) {
     <div class="recipe-selection-grid" *ngIf="filteredRecipes.length > 0; else noRecipes">
-        <button type="button" class="recipe-selection-card" *ngFor="let recipe of filteredRecipes; trackBy: trackRecipe" [class.is-selected]="recipe.id === selectedRecipeId" [class.is-loading]="loading && recipe.id === selectedRecipeId" [disabled]="loading" (click)="chooseRecipe(recipe)">
+        <div class="recipe-selection-card" *ngFor="let recipe of filteredRecipes; trackBy: trackRecipe" [class.is-selected]="recipe.id === selectedRecipeId" [class.is-loading]="loading && recipe.id === selectedRecipeId">
+            <button type="button" class="choose" [attr.aria-label]="recipe.title" [disabled]="loading" (click)="chooseRecipe(recipe)"></button>
             <app-recipe-image class="recipe-selection-image" [src]="recipe.image?.url" [alt]="recipe.title"></app-recipe-image>
             <span class="recipe-selection-body">
                 <span class="recipe-selection-meta">
-                    <span *ngIf="recipe.creator"><i class="fas fa-user" aria-hidden="true"></i>{{ recipe.creator }}</span>
+                    <span><i class="fas fa-user" aria-hidden="true"></i><app-creator-credit [recipe]="recipe" [newTab]="true" /></span>
                     <span *ngIf="formatTotalTime(recipe)"><i class="far fa-clock" aria-hidden="true"></i>{{ formatTotalTime(recipe) }}</span>
                 </span>
                 <span class="recipe-selection-title">{{ recipe.title }}</span>
@@ -55,7 +56,7 @@
                 </span>
             </span>
             <i class="fas" [ngClass]="loading && recipe.id === selectedRecipeId ? 'fa-spinner fa-spin' : recipe.id === selectedRecipeId ? 'fa-check-circle' : 'fa-plus-circle'" aria-hidden="true"></i>
-        </button>
+        </div>
     </div>
 
     <ng-template #noRecipes>

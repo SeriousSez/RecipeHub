@@ -1,3 +1,5 @@
+import { ProfileSettingsComponent } from './profile-settings.component';
+import { CreatorCreditComponent } from '../shared/creator-credit.component';
 import { DatePipe } from '@angular/common';
 import { PagesComponent } from './pages.component';
 import { RecoveryStore } from './recovery';
@@ -16,7 +18,7 @@ import { Block, Draft, Kind, Rendered, Revision, Site, Style, Timeline, applyThe
   fonts, icons, kinds, layouts, sizes, styleOptions, themes } from './site';
 
 @Component({
-  selector:'app-studio', imports:[PagesComponent, DatePipe, FormsModule, RouterLink, TranslateModule, SitePageComponent],
+  selector:'app-studio', imports:[ProfileSettingsComponent, CreatorCreditComponent, PagesComponent, DatePipe, FormsModule, RouterLink, TranslateModule, SitePageComponent],
   templateUrl:'./studio.component.html', styleUrl:'./studio.component.css'
 })
 export class StudioComponent implements OnDestroy {
@@ -24,6 +26,7 @@ export class StudioComponent implements OnDestroy {
   private users = inject(UserService);
   private router = inject(Router);
   private i18n = inject(TranslateService);
+  profileOpen = this.router.parseUrl(this.router.url).fragment === 'profile';
   private account = this.users.getUserId();
   private requests = new Subscription();
   private rendering?: Subscription;
@@ -54,7 +57,7 @@ export class StudioComponent implements OnDestroy {
   history: Timeline;
   view: Rendered;
   photos: Record<string,string> = {};
-  titles = new Map<string,string>();
+  credits = new Map<string,CollectionCard>();
   books: CollectionSummary[] = [];
   results: CollectionCard[] = [];
   selected = '';
@@ -306,7 +309,7 @@ export class StudioComponent implements OnDestroy {
     this.patch({ [key]:ids });
   }
   titleFor(id:string) {
-    return this.books.find(b => b.id === id)?.title || this.titles.get(id) || this.i18n.instant('studio.unavailable');
+    return this.books.find(b => b.id === id)?.title || this.i18n.instant('studio.unavailable');
   }
 
   find(append = false) {
@@ -327,7 +330,7 @@ export class StudioComponent implements OnDestroy {
     }, 220);
   }
   private remember(cards: CollectionCard[]) {
-    for (const card of cards) this.titles.set(card.id,card.title + ' · @' + card.creator);
+    for (const card of cards) this.credits.set(card.id,card);
   }
 
   openMedia(dialog:HTMLDialogElement,target=''){
@@ -446,7 +449,7 @@ export class StudioComponent implements OnDestroy {
 
   save(publish=false, restore?:string) {
     if (!this.meta || !this.sameAccount() || this.saving || this.conflict || this.recoverable || this.edition && !restore) return;
-    if ((publish && !this.ask('publishConfirm')) || (restore && !this.ask('restoreConfirm'))) return;
+    if ((publish && !this.ask(this.meta.visible ? 'publishConfirm' : 'publishHidden')) || (restore && !this.ask('restoreConfirm'))) return;
     clearTimeout(this.timer);
     const snapshot = this.site;
     this.saving = true;
@@ -471,6 +474,33 @@ export class StudioComponent implements OnDestroy {
       }, error: res => {
         this.conflict = res.status === 409;
         this.error = this.conflict ? 'conflict' : res.status === 400 ? 'invalid' : res.status === 413 ? 'limit' : 'failed';
+      }
+    }));
+  }
+
+  profileSaved(visible:boolean) {
+    if (!this.meta || !this.sameAccount()) return;
+    this.meta.visible = visible;
+    // Only regenerate the starter layout before a design has been saved or edited.
+    if (this.meta.version === '00000000-0000-0000-0000-000000000000' &&
+        !this.dirty && !this.recoverable && !this.saving && !this.uploading) this.load();
+    else this.refresh(true);
+  }
+
+  unpublish() {
+    if (!this.meta?.published || !this.sameAccount() || this.saving || this.dirty || this.uploading ||
+        this.conflict || this.recoverable || !this.ask('unpublishConfirm')) return;
+    this.saving = true;
+    this.requests.add(this.api.unpublish(this.meta.version).pipe(finalize(() => this.saving = false)).subscribe({
+      next: revision => {
+        this.meta = { ...this.meta!, ...revision };
+        this.status = 'unpublished';
+        this.error = '';
+      },
+      error: res => {
+        this.conflict = res.status === 409;
+        this.error = this.conflict ? 'conflict' : 'unpublishFailed';
+        this.profileOpen = false;
       }
     }));
   }

@@ -7,7 +7,7 @@
           RecipeHub
         </a>
       </div>
-      <button type="button" class="menu" (click)="toggleNavbar()" [attr.aria-expanded]="navbarOpened" aria-controls="mobile-navigation" aria-label="Toggle navigation">
+      <button type="button" class="menu" (click)="toggleNavbar()" [attr.aria-expanded]="navbarOpened" aria-controls="mobile-navigation" [attr.aria-label]="'nav.toggleMenu' | translate">
         <div class="menu-btn" [class.open]="navbarOpened">
           <div class="menu-btn__burger"></div>
         </div>
@@ -28,23 +28,21 @@
         </div>
       </div>
       @if (isAuthenticated) {
-      <nav class="mobile-nav-links" aria-label="Account navigation">
+      <nav class="mobile-nav-links" [attr.aria-label]="'nav.accountMenu' | translate">
         @if (isAdmin) {
         <a routerLinkActive="active" routerLink="dashboard/users" (click)="closeNavbar()"><i class="fas fa-chart-pie" aria-hidden="true"></i>{{ 'nav.dashboard' | translate }}</a>
         }
         <a routerLinkActive="active" routerLink="/pantry" (click)="closeNavbar()"><i class="fas fa-box" aria-hidden="true"></i>{{ 'nav.pantry' | translate }}</a>
         <a routerLinkActive="active" routerLink="/food-plan" (click)="closeNavbar()"><i class="fas fa-calendar-alt" aria-hidden="true"></i>{{ 'nav.foodPlan' | translate }}</a>
-        <a routerLinkActive="active" routerLink="/assistant" (click)="closeNavbar()"><i class="fas fa-utensils" aria-hidden="true"></i>{{ 'assistant.title' | translate }}</a>
-        <a routerLinkActive="active" routerLink="/collections" (click)="closeNavbar()"><i class="fas fa-book-open" aria-hidden="true"></i>{{ 'books.mine' | translate }}</a>
-        <a routerLinkActive="active" routerLink="account/profile" (click)="closeNavbar()"><i class="fas fa-user" aria-hidden="true"></i>{{ 'nav.profile' | translate }}</a>
-        <a routerLinkActive="active" routerLink="/studio" (click)="closeNavbar()"><i class="fas fa-palette" aria-hidden="true"></i>{{ 'studio.name' | translate }}</a>
-        <a routerLinkActive="active" routerLink="account/settings" (click)="closeNavbar()"><i class="fas fa-cog" aria-hidden="true"></i>{{ 'nav.settings' | translate }}</a>
+        @for (link of accountLinks; track link.path) {
+          <a routerLinkActive="active" [routerLink]="link.path" (click)="closeNavbar()"><i class="fas" [ngClass]="link.icon" aria-hidden="true"></i>{{ link.label | translate }}</a>
+        }
         <button type="button" class="sign-out" (click)="logout()"><i class="fas fa-sign-out-alt" aria-hidden="true"></i>{{ 'nav.signOut' | translate }}</button>
       </nav>
       }
 
       @if (!isAuthenticated) {
-      <nav class="mobile-nav-links" aria-label="Account navigation">
+      <nav class="mobile-nav-links" [attr.aria-label]="'nav.accountMenu' | translate">
         <a routerLinkActive="active" routerLink="/recipes" (click)="closeNavbar()"><i class="fas fa-book-open" aria-hidden="true"></i>{{ 'nav.recipes' | translate }}</a>
         <a routerLinkActive="active" routerLink="/login" (click)="closeNavbar()"><i class="fas fa-sign-in-alt" aria-hidden="true"></i>{{ 'nav.login' | translate }}</a>
         <a routerLinkActive="active" routerLink="/register" (click)="closeNavbar()"><i class="fas fa-user-plus" aria-hidden="true"></i>{{ 'nav.signUp' | translate }}</a>

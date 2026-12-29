@@ -117,10 +117,13 @@
           }
           <div class="tiles" aria-live="polite">
             @for(r of filter(b,recipes);track r.id){
-              <a class="tile" [routerLink]="editing?null:recipe(r)">
-                @if(r.hasPhoto){<img [src]="api.photo(r.id)" [alt]="r.title" loading="lazy">}
-                <div><h3>{{r.title}}</h3><span class="credit">&#64;{{r.creator}}</span></div>
-              </a>
+              <div class="tile">
+                @if (r.hasPhoto) { <img [src]="api.photo(r.id)" [alt]="r.title" loading="lazy" /> }
+                <div>
+                  <h3><a class="recipe-destination" [routerLink]="editing ? null : recipe(r)">{{r.title}}</a></h3>
+                  <span class="credit"><app-creator-credit [recipe]="r" [handle]="true" [editing]="editing" /></span>
+                </div>
+              </div>
             } @empty {<p>{{'books.none'|translate}}</p>}
           </div>
         }
@@ -129,10 +132,13 @@
           @if (b.body) { <p [plain]="b.body" [editable]="editing" (plainChange)="change(b.id,'body',$event)"></p> }
           <div class="tiles" [attr.tabindex]="b.layout==='carousel'?0:null" [attr.aria-label]="b.heading||null">
             @for (r of recipes; track r.id) {
-              <a class="tile" [routerLink]="editing ? null : recipe(r)">
+              <div class="tile">
                 @if (r.hasPhoto) { <img [src]="api.photo(r.id)" [alt]="r.title" loading="lazy" /> }
-                <div><h3>{{ r.title }}</h3><span class="credit">&#64;{{ r.creator }}</span></div>
-              </a>
+                <div>
+                  <h3><a class="recipe-destination" [routerLink]="editing ? null : recipe(r)">{{r.title}}</a></h3>
+                  <span class="credit"><app-creator-credit [recipe]="r" [handle]="true" [editing]="editing" /></span>
+                </div>
+              </div>
             } @empty { @if (editing) { <p>{{ 'studio.pick' | translate }}</p> } }
           </div>
         }
@@ -156,7 +162,7 @@
           @if (recipes[0]; as r) {
             <div class="spot">
               @if (r.hasPhoto) { <img [src]="api.photo(r.id)" [alt]="r.title" loading="lazy" /> }
-              <div><span class="eyebrow">{{ 'studio.featured' | translate }} · &#64;{{ r.creator }}</span>
+              <div><span class="eyebrow">{{ 'studio.featured' | translate }} · <app-creator-credit [recipe]="r" [handle]="true" [editing]="editing" /></span>
                 <h2>{{ r.title }}</h2>
                 @if (b.body) { <p [plain]="b.body" [editable]="editing" (plainChange)="change(b.id,'body',$event)"></p> }
                 <a class="action" [routerLink]="editing ? null : recipe(r)">{{ 'studio.read' | translate }} →</a></div>

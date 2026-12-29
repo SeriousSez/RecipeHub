@@ -227,6 +227,23 @@ internal static class ProfileChecks
             await Is(a.GetAsync("/sites/history/"+revision),404) && await Is(a.DeleteAsync(asset),200) &&
             await Is(a.GetAsync(asset),404), "bounded timestamped history and deletion after last retained reference expires");
 
+        const string unpublish = "/sites/unpublish?version=";
+        var before = await Json(await a.GetAsync(draft));
+        var lastId = before.GetProperty("publishedVersion").GetGuid();
+        Check(await Is(guest.PostAsync(unpublish+version,null),401) &&
+            await Is(b.PostAsync(unpublish+version,null),404) &&
+            await Is(a.PostAsync(unpublish+Guid.Empty,null),409), "owner and version required to unpublish");
+        var unpublished = await Json(await a.PostAsync(unpublish+version,null));
+        version = unpublished.GetProperty("version").GetGuid();
+        Check(!unpublished.GetProperty("published").GetBoolean() &&
+            unpublished.GetProperty("history").GetRawText() == before.GetProperty("history").GetRawText() &&
+            unpublished.GetProperty("document").GetRawText() == before.GetProperty("document").GetRawText() &&
+            await Is(guest.GetAsync(page),204) && await Is(guest.GetAsync("/sites/share/anna"),404) &&
+            await Is(a.GetAsync("/sites/history/"+lastId),200) && await guest.GetStringAsync("/account/public/anna") == legacy,
+            "unpublishing preserves fallback, draft and full private history");
+        var again = await Write(slim with { Title="New edition" });
+        Check(again.GetProperty("history").GetArrayLength()==10 && await Is(a.GetAsync("/sites/history/"+lastId),200),
+            "explicit republication retains prior edition");
         // Reset only the disposable site's demo state so the UI exercise starts with the legacy page.
         db.ProfileSites.RemoveRange(await db.ProfileSites.ToListAsync());
         db.ProfilePhotos.RemoveRange(await db.ProfilePhotos.ToListAsync());

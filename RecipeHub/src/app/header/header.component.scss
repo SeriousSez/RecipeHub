@@ -222,6 +222,8 @@
 }
 
 [aria-labelledby="profileDropdown"] {
+  min-width: min(16rem, 94vw);
+  .dropdown-item { display: flex; align-items: center; min-height: 44px; }
   max-height: calc(100dvh - 84px);
   overflow-y: auto;
 

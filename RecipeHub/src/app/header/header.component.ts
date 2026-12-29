@@ -1,3 +1,4 @@
+import { accountLinks } from './account-links';
 import { Component, HostListener, OnInit, OnDestroy } from '@angular/core';
 import { Router } from '@angular/router';
 import { Subscription } from 'rxjs';
@@ -13,6 +14,7 @@ import { ThemeService } from '../shared/services/theme.service';
   standalone: false
 })
 export class HeaderComponent implements OnInit, OnDestroy {
+  readonly accountLinks = accountLinks;
 
   username: string = '';
   email: string = '';

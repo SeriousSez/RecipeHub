@@ -1466,3 +1466,7 @@ button:focus {
     border-color: rgba(148, 163, 184, .2);
     color: #e2e8f0;
 }
+.mobile-credit { display:none; }
+@media only screen and (max-device-width:600px) {
+  .mobile-credit { display:block; font-size:.875rem; cursor:default; }
+}

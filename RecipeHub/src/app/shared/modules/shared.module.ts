@@ -1,3 +1,4 @@
+import { CreatorCreditComponent } from '../creator-credit.component';
 import { VisibilityComponent } from '../../studio/visibility.component';
 // include directives/components commonly used in features modules in this shared modules
 // and import me into the feature module
@@ -49,6 +50,7 @@ import { BasketComponent } from '../deals/basket.component';
     RecipeImageComponent
   ],
   imports: [
+    CreatorCreditComponent,
     VisibilityComponent,
     RouterModule,
     CommonModule,
@@ -59,6 +61,7 @@ import { BasketComponent } from '../deals/basket.component';
   ],
   exports: [
     SaveCollectionComponent,
+    CreatorCreditComponent,
     VisibilityComponent,
     CollectionShelfComponent,
     LocationComponent,

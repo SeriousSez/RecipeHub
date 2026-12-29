@@ -1,3 +1,4 @@
+import { accountLinks } from '../account-links';
 import { Component, ElementRef, HostBinding, HostListener, OnInit } from '@angular/core';
 import { Router } from '@angular/router';
 import { Subscription } from 'rxjs';
@@ -13,6 +14,7 @@ import { GuideService } from 'src/app/shared/services/guide.service';
   standalone: false
 })
 export class MobileHeaderComponent implements OnInit {
+  readonly accountLinks = accountLinks;
   @HostBinding('class.navbar-opened') navbarOpened = false;
   @HostBinding('class.second-navbar-opened') secondNavbarOpened = false;
 

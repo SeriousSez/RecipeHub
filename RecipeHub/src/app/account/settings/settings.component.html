@@ -7,12 +7,11 @@
                 <h1>{{ 'account.accountInformation' | translate }}</h1>
             </div>
             <a class="btn btn-outline-primary mb-3" routerLink="/assistant">{{ 'assistant.title' | translate }}</a>
+            <a class="btn btn-outline-primary mb-3" routerLink="/studio" fragment="profile">{{ 'profile.manage' | translate }}</a>
             <form class="account-form" [formGroup]="profileForm" (ngSubmit)="updateProfile()" (change)="profileChanged()">
                 <div class="field-grid">
                     <div class="field-group"><label for="settings-user-name">{{ 'account.usernameLabel' | translate }}</label><input id="settings-user-name" class="form-control" formControlName="UserName" autocomplete="off"></div>
-                    <div class="field-group"><label for="settings-first-name">{{ 'account.firstNameLabel' | translate }}</label><input id="settings-first-name" class="form-control" formControlName="FirstName" autocomplete="off"></div>
-                    <div class="field-group"><label for="settings-last-name">{{ 'account.lastNameLabel' | translate }}</label><input id="settings-last-name" class="form-control" formControlName="LastName" autocomplete="off"></div>
-                    <div class="field-group"><label for="settings-email">{{ 'account.emailLabel' | translate }}</label><input id="settings-email" class="form-control" formControlName="Email" [disabled]="true"></div>
+                    <div class="field-group"><label for="settings-email">{{ 'account.emailLabel' | translate }}</label><input id="settings-email" class="form-control" formControlName="Email"></div>
                 </div>
                 <div class="account-actions">
                     <button type="submit" class="btn btn-primary" [disabled]="!formHasChanged || isUpdatingProfile">{{ 'account.updateButton' | translate }}</button>

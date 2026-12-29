@@ -23,13 +23,14 @@
         @if (profile.featuredRecipes.length > 0) {
         <div class="public-profile-recipe-grid">
             @for (recipe of profile.featuredRecipes; track recipe.id) {
-            <a class="public-profile-recipe" [routerLink]="recipeUrl(recipe)">
+            <article class="public-profile-recipe">
                 <app-recipe-image [src]="recipe.image?.url" [alt]="recipe.title"></app-recipe-image>
                 <div>
-                    <h3>{{ recipe.title }}</h3>
+                    <h3><a class="recipe-destination" [routerLink]="recipeUrl(recipe)">{{ recipe.title }}</a></h3>
+                    <small>{{ 'recipe.byAuthor' | translate }} <app-creator-credit [recipe]="recipe" /></small>
                     <p>{{ recipe.description }}</p>
                 </div>
-            </a>
+            </article>
             }
         </div>
         } @else { <p class="public-profile-empty">{{ 'profile.noFeaturedRecipes' | translate }}</p> }

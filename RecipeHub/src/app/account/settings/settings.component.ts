@@ -24,18 +24,14 @@ export class SettingsComponent implements OnInit {
             this.user = user;
             this.profileForm = this.formBuilder.group({
                 UserName: [user.userName, Validators.required],
-                Email: [user.email, [Validators.required, Validators.email]],
-                FirstName: [user.firstName, Validators.required],
-                LastName: [user.lastName]
+                Email: [{ value:user.email, disabled:true }]
             });
         });
     }
 
     profileChanged(): void {
         if (!this.user || !this.profileForm) return;
-        this.formHasChanged = this.profileForm.value.UserName !== this.user.userName
-            || this.profileForm.value.FirstName !== this.user.firstName
-            || this.profileForm.value.LastName !== this.user.lastName;
+        this.formHasChanged = this.profileForm.value.UserName !== this.user.userName;
     }
 
     updateProfile(): void {
@@ -45,8 +41,9 @@ export class SettingsComponent implements OnInit {
             userName: this.profileForm.value.UserName,
             oldEmail: this.user.email,
             email: this.user.email,
-            firstName: this.profileForm.value.FirstName,
-            lastName: this.profileForm.value.LastName,
+            preserveProfileName: true,
+            firstName: this.user.firstName,
+            lastName: this.user.lastName,
             role: this.user.role
         };
         this.isUpdatingProfile = true;

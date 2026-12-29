@@ -128,10 +128,6 @@ export class PrettyComponent implements OnInit {
   }
 
   getSortHighlights(recipe: Recipe): Array<{ value: string, label: string }> {
-    if (this.activeSortSetting === 'creator') {
-      return recipe.creator ? [{ value: recipe.creator, label: this.translateService.instant('recipe.sortCreator') }] : [];
-    }
-
     if (this.activeSortSetting === 'time') {
       const timeHighlights = [
         { value: recipe.preparationMinutes, labelKey: 'recipe.preparationTimeLabel' },
@@ -211,7 +207,7 @@ export class PrettyComponent implements OnInit {
         this.ascending = !this.ascending;
         return;
       case 'creator':
-        this.shownRecipes.sort((a, b) => this.ascending == true ? a.creator.localeCompare(b.creator) : -a.instructions.localeCompare(b.creator));
+        this.shownRecipes.sort((a, b) => (this.ascending ? 1 : -1) * (a.creator ?? '').localeCompare(b.creator ?? ''));
         this.ascending = !this.ascending;
         return;
       case 'created':
